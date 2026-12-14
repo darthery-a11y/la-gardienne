@@ -29,7 +29,7 @@ Les règles sont rédigées en français et à la première personne de l'utilis
 |---|---|---|---|
 | Windows | pour l'installateur | `installer.py`, tâches planifiées et `winget` sont prévus pour Windows ; macOS et Linux ne sont pas pris en charge (installation à la main ci-dessous, sans tâches planifiées) | — |
 | Python 3.10 ou plus récent | oui | tous les scripts (bibliothèque standard seulement, rien à installer avec pip) | arrêt si trop ancien (`winget install --id Python.Python.3.13 -e --source winget`) |
-| git | oui | historique des règles, publication par `publier_module.py` | installation proposée : `winget install --id Git.Git -e --source winget` |
+| git | oui | historique des règles, publication par `publier_module.py` | installation proposée : `winget install --id Git.Git -e --source winget --accept-source-agreements --accept-package-agreements` (conditions de winget acceptées après votre accord, sinon winget attendrait une réponse invisible) |
 | Claude Code, commande `claude` | oui | approbation des imports externes, ajout de Context7, tests en session neuve | avertissement et explication : `irm https://claude.ai/install.ps1 \| iex` dans PowerShell (ou `winget install --id Anthropic.ClaudeCode -e --source winget`) |
 
 `--source winget` dans chaque commande `winget` : sur une machine neuve, la source `msstore` peut échouer (erreur de certificat `0x8a15005e`).

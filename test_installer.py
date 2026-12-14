@@ -138,7 +138,7 @@ def cas():
             "ESSAI  Créer la tâche planifiée « La gardienne - releve 1 »",
             "ESSAI  Créer la tâche planifiée « La gardienne - releve 16 »", "Essai terminé")), out)
         verifie("essai : winget limité à sa source", "ESSAI  Installer git avec `winget install --id Git.Git -e "
-                "--source winget`" in out, out)
+                "--source winget --accept-source-agreements --accept-package-agreements`" in out, out)
 
         # 2. Installation complète, tout accepté, avec un ~/.claude/CLAUDE.md existant.
         t = T / "complet"
@@ -229,7 +229,8 @@ def cas():
         code, out = lancer(depot, racine, home, simu)
         verifie("sans git accepté : winget --source winget", code == 0
                 and [c for c in simu.commandes if c[:2] == ["winget", "install"]]
-                == [["winget", "install", "--id", "Git.Git", "-e", "--source", "winget"]], out)
+                == [["winget", "install", "--id", "Git.Git", "-e", "--source", "winget",
+                     "--accept-source-agreements", "--accept-package-agreements"]], out)
 
         # 6. Python trop ancien : arrêt avant toute écriture.
         t = T / "vieux"

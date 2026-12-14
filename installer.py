@@ -48,7 +48,10 @@ TACHES = [
      ["/sc", "weekly", "/d", "MON", "/st", "09:00"]),
 ]
 # --source winget : évite la source msstore, qui échoue sur une machine neuve (erreur de certificat 0x8a15005e).
-WINGET_GIT = ["winget", "install", "--id", "Git.Git", "-e", "--source", "winget"]
+# --accept-*-agreements : winget lancé par ce script n'affiche pas ses questions ; sur une machine neuve, il
+# attendrait sans fin l'acceptation de ses conditions. L'accord de l'utilisateur est demandé juste avant.
+WINGET_GIT = ["winget", "install", "--id", "Git.Git", "-e", "--source", "winget",
+              "--accept-source-agreements", "--accept-package-agreements"]
 WINGET_PYTHON = "winget install --id Python.Python.3.13 -e --source winget"
 WINGET_CLAUDE = "winget install --id Anthropic.ClaudeCode -e --source winget"
 AIDE_CLAUDE = ("Commande `claude` introuvable. Elle sert à approuver les imports externes, à ajouter Context7 et aux "
