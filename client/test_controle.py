@@ -1,6 +1,7 @@
 """Cas construits pour controle.py. Usage : python test_controle.py (dossier temporaire, supprimé à la fin)"""
 import json, subprocess, sys, tempfile
 from pathlib import Path
+sys.stdout.reconfigure(encoding="utf-8")  # console Windows hors UTF-8 : accents et flèches
 
 controle = Path(__file__).resolve().parent / "controle.py"
 PERMISSION = "Read(~/.claude/regles-a-la-demande.md)"

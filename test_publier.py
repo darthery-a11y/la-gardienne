@@ -5,6 +5,7 @@ import pathlib
 import sys
 import tempfile
 from datetime import date
+sys.stdout.reconfigure(encoding="utf-8")  # console Windows hors UTF-8 : accents et flèches
 
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))
 import publier_module as pm  # noqa: E402

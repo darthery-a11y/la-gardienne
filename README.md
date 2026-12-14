@@ -28,9 +28,11 @@ Les règles sont rédigées en français et à la première personne de l'utilis
 | Dépendance | Obligatoire | À quoi elle sert | Vérifiée par `installer.py` |
 |---|---|---|---|
 | Windows | pour l'installateur | `installer.py`, tâches planifiées et `winget` sont prévus pour Windows ; macOS et Linux ne sont pas pris en charge (installation à la main ci-dessous, sans tâches planifiées) | — |
-| Python 3.10 ou plus récent | oui | tous les scripts (bibliothèque standard seulement, rien à installer avec pip) | arrêt si trop ancien (`winget install Python.Python.3.13`) |
-| git | oui | historique des règles, publication par `publier_module.py` | installation proposée par `winget` |
-| Claude Code, commande `claude` | oui | approbation des imports externes, ajout de Context7, tests en session neuve | avertissement et explication : `irm https://claude.ai/install.ps1 \| iex` dans PowerShell (ou `winget install Anthropic.ClaudeCode`) |
+| Python 3.10 ou plus récent | oui | tous les scripts (bibliothèque standard seulement, rien à installer avec pip) | arrêt si trop ancien (`winget install --id Python.Python.3.13 -e --source winget`) |
+| git | oui | historique des règles, publication par `publier_module.py` | installation proposée : `winget install --id Git.Git -e --source winget` |
+| Claude Code, commande `claude` | oui | approbation des imports externes, ajout de Context7, tests en session neuve | avertissement et explication : `irm https://claude.ai/install.ps1 \| iex` dans PowerShell (ou `winget install --id Anthropic.ClaudeCode -e --source winget`) |
+
+`--source winget` dans chaque commande `winget` : sur une machine neuve, la source `msstore` peut échouer (erreur de certificat `0x8a15005e`).
 | Claude Code, application de bureau | conseillée | sessions qui s'écrivent entre elles (`client/sessions.txt`), contrôle des sessions | information seulement |
 | Context7 | non (exemple facultatif) | documentation à jour des bibliothèques ; gratuit, sans clé (une clé gratuite relève seulement la limite d'usage) | ajout proposé : `claude mcp add --scope user --transport http context7 https://mcp.context7.com/mcp` |
 | `skill-creator` | non | outil appelé par `/skiller` pour écrire un skill | — (fourni avec les skills d'Anthropic ; sinon, `/skiller` propose le skill et vous l'écrivez) |
@@ -51,12 +53,13 @@ Les fichiers utilisent trois noms génériques, à remplacer par vos chemins ré
    - vérifie Python, git, la commande `claude` et l'application de bureau ; propose d'installer git par `winget` ; explique comment ajouter `claude` s'il manque ;
    - remplace `<RACINE>` et `<GARDIENNE>` dans les règles et met la date d'installation dans les fiches `MODULE.md` ;
    - copie le global, les règles à la demande, les skills `clearprob` et `skiller` (dans `~/.claude/skills/`) et le fichier commun (`<RACINE>/CLAUDE.md`), après sauvegarde de tout fichier existant dans `<GARDIENNE>/sauvegardes/<date-heure>/` ;
+   - crée le `CLAUDE.md` (rôle, renvoi à `modele/PROTOCOLE.md`) et le `CLAUDE.local.md` (règles locales, import du bloc B-REG si la gardienne est sur sa ligne `Clients :`) de la gardienne, sans jamais remplacer un fichier existant ;
    - autorise la lecture de `~/.claude/regles-a-la-demande.md` dans `~/.claude/settings.json` (sauvegardé avant) ;
    - propose d'ajouter Context7 (sans clé) ;
-   - propose deux tâches planifiées : relevé des observations le 1er et le 16 du mois à 9 h (sortie dans `<GARDIENNE>/releve.txt`), contrôle de toutes les sections le lundi à 9 h (sortie dans `<GARDIENNE>/controle.txt`) ; les scripts lancés sont dans `<GARDIENNE>/taches/` ; fréquence modifiable dans le Planificateur de tâches (`ARCHITECTURE.md` conseille un contrôle quotidien la première semaine) ;
+   - propose trois tâches planifiées : relevé des observations le 1er et le 16 du mois à 9 h (deux tâches, « releve 1 » et « releve 16 », car `schtasks` n'accepte qu'un jour par tâche mensuelle ; sortie dans `<GARDIENNE>/releve.txt`), contrôle de toutes les sections le lundi à 9 h (sortie dans `<GARDIENNE>/controle.txt`) ; les scripts lancés sont dans `<GARDIENNE>/taches/` ; les sorties sont en UTF-8 avec BOM, lisibles par `Get-Content` de Windows PowerShell 5.1 comme par PowerShell 7 ; fréquence modifiable dans le Planificateur de tâches (`ARCHITECTURE.md` conseille un contrôle quotidien la première semaine) ;
    - propose d'enregistrer les chemins remplacés dans l'historique git de la gardienne.
    Une réponse autre que « o » laisse l'action de côté (et l'ajoute à la liste « À faire à la main » de la fin) ; refuser le remplacement des chemins ou la copie des règles arrête l'installation.
-4. Faites ensuite les étapes de la liste finale : `CLAUDE.md` de la gardienne (étape 8 ci-dessous), `client/sessions.txt`, approbation des imports externes, contrôle.
+4. Faites ensuite les étapes de la liste finale : première session dans le dossier de la gardienne, `client/sessions.txt`, approbation des imports externes, contrôle.
 
 Relancer `installer.py` ne refait que ce qui manque. Il ne touche jamais aux autres fichiers de `~/.claude`.
 

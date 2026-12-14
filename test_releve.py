@@ -1,6 +1,7 @@
 """Cas construits pour releve_observations.py. Usage : python test_releve.py (dossier temporaire, supprimé à la fin)"""
 import subprocess, sys, tempfile
 from pathlib import Path
+sys.stdout.reconfigure(encoding="utf-8")  # console Windows hors UTF-8 : accents et flèches
 
 with tempfile.TemporaryDirectory() as d:
     T = Path(d)

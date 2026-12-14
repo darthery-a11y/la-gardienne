@@ -1,4 +1,5 @@
-"""Installe La gardienne (Windows) : chemins des règles, fichiers de règles et skills, réglage de lecture, dépendances.
+"""Installe La gardienne (Windows) : chemins des règles, fichiers de règles et skills, CLAUDE.md et CLAUDE.local.md de
+la gardienne, réglage de lecture, dépendances, tâches planifiées.
 
 Usage, depuis le dossier du dépôt cloné :
   python installer.py            installation guidée : une confirmation avant chaque écriture ou installation
@@ -37,15 +38,23 @@ COPIES = [
 NON_REMPLACES = {"README.md", "ARCHITECTURE.md"}  # ils expliquent les noms <RACINE> et <GARDIENNE>
 FICHES = ["comportement-general/MODULE.md", "clearprob/MODULE.md"]
 # (nom de la tâche, fichier .cmd, script et arguments, fichier de sortie, planification schtasks)
+# schtasks n'accepte qu'un jour par tâche mensuelle (/d 1,16 est refusé) : une tâche par jour de relevé.
 TACHES = [
-    ("La gardienne - releve", "releve.cmd", ["releve_observations.py"], "releve.txt",
-     ["/sc", "monthly", "/d", "1,16", "/st", "09:00"]),
+    ("La gardienne - releve 1", "releve.cmd", ["releve_observations.py"], "releve.txt",
+     ["/sc", "monthly", "/d", "1", "/st", "09:00"]),
+    ("La gardienne - releve 16", "releve.cmd", ["releve_observations.py"], "releve.txt",
+     ["/sc", "monthly", "/d", "16", "/st", "09:00"]),
     ("La gardienne - controle", "controle.cmd", ["client/controle.py", "--toutes"], "controle.txt",
      ["/sc", "weekly", "/d", "MON", "/st", "09:00"]),
 ]
+# --source winget : évite la source msstore, qui échoue sur une machine neuve (erreur de certificat 0x8a15005e).
+WINGET_GIT = ["winget", "install", "--id", "Git.Git", "-e", "--source", "winget"]
+WINGET_PYTHON = "winget install --id Python.Python.3.13 -e --source winget"
+WINGET_CLAUDE = "winget install --id Anthropic.ClaudeCode -e --source winget"
 AIDE_CLAUDE = ("Commande `claude` introuvable. Elle sert à approuver les imports externes, à ajouter Context7 et aux "
                "tests en session neuve. Pour l'ajouter, dans PowerShell : `irm https://claude.ai/install.ps1 | iex` "
-               "(ou `winget install Anthropic.ClaudeCode`), puis rouvrir le terminal et relancer ce script.")
+               f"(ou `{WINGET_CLAUDE}`), puis rouvrir le terminal et relancer ce script.")
+BLOC_GARDIENNE = "conception-regles.md"  # bloc importé par la gardienne si elle figure sur sa ligne « Clients : »
 AIDE_CONTEXT7 = ("Context7 (facultatif, gratuit) : `claude mcp add --scope user --transport http context7 "
                  "https://mcp.context7.com/mcp`, ou dans Claude Code : `/plugin marketplace add upstash/context7` "
                  "puis `/plugin install context7@context7-marketplace`.")
@@ -129,7 +138,7 @@ class Installateur:
         v = self.s.version
         if tuple(v) < PYTHON_MIN:
             raise Arret(f"Python {v[0]}.{v[1]} : il faut Python {PYTHON_MIN[0]}.{PYTHON_MIN[1]} ou plus récent "
-                        "(`winget install Python.Python.3.13`).")
+                        f"(`{WINGET_PYTHON}`).")
         self.dire("OK", f"Python {v[0]}.{v[1]}")
 
     def verifier_dossiers(self):
@@ -155,8 +164,8 @@ class Installateur:
             self.dire("OK", "git : " + self.s.lancer(["git", "--version"])[1].strip())
         elif self.s.windows() and self.s.trouver("winget"):
             self.dire("MANQUE", "git (obligatoire : historique des règles, publication)")
-            if self.accord("Installer git avec `winget install --id Git.Git -e`"):
-                code, sortie = self.s.lancer(["winget", "install", "--id", "Git.Git", "-e"])
+            if self.accord("Installer git avec `" + " ".join(WINGET_GIT) + "`"):
+                code, sortie = self.s.lancer(WINGET_GIT)
                 self.dire("FAIT" if code == 0 else "ÉCHEC", "installation de git" + ("" if code == 0 else " : " + sortie.strip()[-200:]))
                 if code == 0:
                     self.manuel.append("Rouvrir le terminal pour que git soit trouvé.")
@@ -232,6 +241,49 @@ class Installateur:
         elif not self.essai:
             raise Arret("copie des règles refusée.")
 
+    def fichiers_gardienne(self):
+        """Textes du CLAUDE.md (rôle, renvoi au protocole) et du CLAUDE.local.md (règles locales, import du bloc
+        de conception des règles si la gardienne figure sur sa ligne « Clients : ») de la gardienne."""
+        role = ("# La gardienne\n## Rôle\n"
+                "- Tenir les règles partagées de toutes les sections : sources dans modele/, procédures dans "
+                "modele/PROTOCOLE.md (à lire avant toute modification d'une règle).\n"
+                "- Seule session à modifier ~/.claude/CLAUDE.md, ~/.claude/regles-a-la-demande.md, "
+                f"~/.claude/skills/clearprob/ et {self.racine.as_posix()}/CLAUDE.md, toujours par "
+                "modele/publier_module.py, après mon accord sur le texte.\n")
+        local = ("# Règles de comportement propres à la gardienne (le global : ~/.claude/CLAUDE.md)\n"
+                 "- Règles de comportement propres à la gardienne : ici ; rôle et procédures : CLAUDE.md.\n")
+        bloc = self.depot / "blocs" / BLOC_GARDIENNE
+        texte_bloc = bloc.read_bytes().decode("utf-8") if bloc.exists() else ""
+        clients = next((l[len("Clients :"):] for l in texte_bloc.splitlines() if l.startswith("Clients :")), "")
+        noms = {re.sub(r"\s*\(.*?\)", "", n).strip() for n in clients.split(",")}
+        if self.gardienne.name in noms:
+            local += "@" + str(self.modele / "blocs" / BLOC_GARDIENNE).replace(" ", "\\ ") + "\n"
+        else:
+            self.dire("INFO", f"bloc {BLOC_GARDIENNE} non importé : « {self.gardienne.name} » n'est pas sur sa "
+                              "ligne « Clients : »")
+        return {"CLAUDE.md": role, "CLAUDE.local.md": local}
+
+    def creer_gardienne(self):
+        a_faire = {}
+        for nom, texte in self.fichiers_gardienne().items():
+            cible = self.gardienne / nom
+            if not cible.exists():
+                a_faire[cible] = texte
+                self.dire("", f"  {cible} (créé)")
+            elif cible.read_bytes() == texte.encode("utf-8"):
+                self.dire("OK", f"{cible} déjà à jour")
+            else:
+                self.dire("OK", f"{cible} existe déjà : laissé tel quel")
+        if not a_faire:
+            return
+        if self.accord(f"Créer le CLAUDE.md et le CLAUDE.local.md de la gardienne ({len(a_faire)} fichier(s))"):
+            for cible, texte in a_faire.items():
+                self.ecrire(cible, texte)
+            self.dire("FAIT", f"{len(a_faire)} fichier(s) de la gardienne créés")
+        else:
+            self.refuse(f"Créer le CLAUDE.md et le CLAUDE.local.md de la gardienne dans {self.gardienne} "
+                        "(README, Installation à la main, étape 8).")
+
     def regler_lecture(self):
         f = self.home / ".claude" / "settings.json"
         try:
@@ -295,9 +347,13 @@ class Installateur:
                 continue
             cmd = self.gardienne / "taches" / fichier
             script = self.modele / Path(*args[0].split("/"))
-            ligne = " ".join([f'"{self.s.python()}"', f'"{script}"', *args[1:]])
-            contenu = ("@echo off\r\nchcp 65001 >nul\r\nset PYTHONUTF8=1\r\n"
-                       f'{ligne} > "{self.gardienne / sortie}" 2>&1\r\n')
+            py, fichier_sortie = f'"{self.s.python()}"', f'"{self.gardienne / sortie}"'
+            ligne = " ".join([py, f'"{script}"', *args[1:]])
+            # Sortie en UTF-8 avec BOM : sans BOM, Get-Content de Windows PowerShell 5.1 la lit en ANSI (« Ã© »).
+            # Le BOM est écrit à part, puis la sortie ajoutée : les scripts fixent eux-mêmes leur encodage (utf-8).
+            contenu = ("@echo off\r\nchcp 65001 >nul\r\nset PYTHONUTF8=1\r\nset PYTHONUNBUFFERED=1\r\n"
+                       f"{py} -c \"import sys; open(sys.argv[1], 'wb').write(b'\\xef\\xbb\\xbf')\" {fichier_sortie}\r\n"
+                       f"{ligne} >> {fichier_sortie} 2>&1\r\n")
             self.dire("INFO", f"« {nom} » ({' '.join(planif)}) : {args[0]} → sortie dans {self.gardienne / sortie}")
             if self.accord(f"Créer la tâche planifiée « {nom} » (script {cmd})"):
                 self.ecrire(cmd, contenu)
@@ -334,13 +390,14 @@ class Installateur:
         self.verifier_logiciels()
         self.remplacer_chemins()
         self.copier_regles()
+        self.creer_gardienne()
         self.regler_lecture()
         self.installer_context7()
         self.planifier()
         self.committer()
         self.manuel += [
-            f"Créer le CLAUDE.md et le CLAUDE.local.md de la gardienne dans {self.gardienne} (README, Installation), "
-            "puis y ouvrir une session Claude Code : c'est la gardienne.",
+            f"Ouvrir une session Claude Code dans {self.gardienne} : c'est la gardienne (ses droits d'écriture : "
+            ".claude/settings.local.json de ce dossier).",
             "Remplir client/sessions.txt avec l'id de chaque session de section.",
             "Pour chaque section qui importe un bloc : `claude` dans son dossier, « Yes, allow external imports », `/exit`.",
             f"Vérifier : python \"{self.modele / 'client' / 'controle.py'}\" --toutes",

@@ -26,7 +26,9 @@ FICHIERS = {
     "commun/CLAUDE-commun.md": "# commun <GARDIENNE>\n",
     "client/sessions.txt": "# ids : <RACINE>\n",
     "publier_module.py": "# <RACINE>/<gardienne>/modele/\n",
+    "blocs/conception-regles.md": "# Bloc B-REG\nClients : gardienne, section-a\n- r [B-REG-01]\n",
 }
+TOUTES_TACHES = ("La gardienne - releve 1", "La gardienne - releve 16", "La gardienne - controle")
 
 
 class Simu:
@@ -95,6 +97,15 @@ def instantane(dossier):
     return {p.relative_to(dossier).as_posix(): p.read_bytes() for p in sorted(Path(dossier).rglob("*")) if p.is_file()}
 
 
+def controle_imports_ok(texte):
+    """L'import @ du CLAUDE.local.md est-il lu comme controle.py le lit (espaces échappés, cible existante) ?"""
+    lignes = [l for l in texte.splitlines() if l.startswith("@")]
+    if len(lignes) != 1:
+        return False
+    brut = lignes[0][1:]
+    return " " not in brut.replace("\\ ", "") and Path(brut.replace("\\ ", " ")).is_file()
+
+
 resultats = []
 
 
@@ -123,7 +134,11 @@ def cas():
         verifie("essai : actions montrées", all(m in out for m in (
             "ESSAI  Installer git", "ESSAI  Remplacer les chemins", "ESSAI  Copier ces 5 fichier(s)",
             "ESSAI  Ajouter \"Read(~/.claude/regles-a-la-demande.md)\"", "ESSAI  Ajouter Context7",
-            "ESSAI  Créer la tâche planifiée « La gardienne - releve »", "Essai terminé")), out)
+            "ESSAI  Créer le CLAUDE.md et le CLAUDE.local.md de la gardienne (2 fichier(s))",
+            "ESSAI  Créer la tâche planifiée « La gardienne - releve 1 »",
+            "ESSAI  Créer la tâche planifiée « La gardienne - releve 16 »", "Essai terminé")), out)
+        verifie("essai : winget limité à sa source", "ESSAI  Installer git avec `winget install --id Git.Git -e "
+                "--source winget`" in out, out)
 
         # 2. Installation complète, tout accepté, avec un ~/.claude/CLAUDE.md existant.
         t = T / "complet"
@@ -158,22 +173,37 @@ def cas():
         verifie("complet : Context7 ajouté sans clé", installer.CONTEXT7 in simu.commandes
                 and not any("Authorization" in " ".join(c) for c in simu.commandes), out)
         creees = [c for c in simu.commandes if c[:2] == ["schtasks", "/create"]]
-        cmd = (g / "taches" / "releve.cmd").read_text(encoding="utf-8")
-        verifie("complet : deux tâches, sortie redirigée", len(creees) == 2
-                and f'> "{g / "releve.txt"}" 2>&1' in cmd and "PYTHONUTF8=1" in cmd
-                and "--toutes" in (g / "taches" / "controle.cmd").read_text(encoding="utf-8")
-                and creees[0][5] == f'"{g / "taches" / "releve.cmd"}"', out)
+        cmd = (g / "taches" / "releve.cmd").read_bytes().decode("utf-8")
+        verifie("complet : trois tâches, un seul jour chacune", [c[3] for c in creees] == list(TOUTES_TACHES)
+                and [c[c.index("/d") + 1] for c in creees] == ["1", "16", "MON"]
+                and creees[0][5] == creees[1][5] == f'"{g / "taches" / "releve.cmd"}"', out)
+        lignes = cmd.split("\r\n")
+        verifie("complet : sortie en UTF-8 avec BOM, puis ajoutée", "PYTHONUTF8=1" in cmd
+                and "b'\\xef\\xbb\\xbf'" in lignes[4] and lignes[4].endswith(f'"{g / "releve.txt"}"')
+                and lignes[5].endswith(f'>> "{g / "releve.txt"}" 2>&1')
+                and "--toutes" in (g / "taches" / "controle.cmd").read_text(encoding="utf-8"), cmd)
+        role = (g / "CLAUDE.md").read_text(encoding="utf-8")
+        local = (g / "CLAUDE.local.md").read_text(encoding="utf-8")
+        verifie("complet : CLAUDE.md et CLAUDE.local.md de la gardienne créés", "modele/PROTOCOLE.md" in role
+                and f"{racine.as_posix()}/CLAUDE.md" in role and "<RACINE>" not in role
+                and local.endswith("@" + str(g / "modele" / "blocs" / "conception-regles.md").replace(" ", "\\ ") + "\n")
+                and "Créer le CLAUDE.md" not in out.split("À faire à la main")[1], out)
         verifie("complet : commit proposé et fait", any("commit" in c for c in simu.commandes), out)
         verifie("complet : git non installé (déjà présent)", not any(c[:2] == ["winget", "install"] for c in simu.commandes))
 
         # 3. Relance : tout est déjà en place, rien de nouveau.
         simu2 = Simu(mcp="context7: https://mcp.context7.com/mcp (HTTP) - Connected",
-                     taches=("La gardienne - releve", "La gardienne - controle"), statut_git="")
-        avant = instantane(home)
+                     taches=TOUTES_TACHES, statut_git="")
+        avant = instantane(home), instantane(g)
         code, out = lancer(depot, racine, home, simu2)
-        verifie("relance : rien à faire", code == 0 and instantane(home) == avant and not simu2.questions
-                and "déjà à jour" in out and "Context7 : serveur MCP déjà ajouté" in out
-                and "déjà présente" in out, out)
+        verifie("relance : rien à faire", code == 0 and (instantane(home), instantane(g)) == avant
+                and not simu2.questions and f"{g / 'CLAUDE.local.md'} déjà à jour" in out
+                and "Context7 : serveur MCP déjà ajouté" in out and out.count("déjà présente") == 3, out)
+        # 3 bis. Relance après une seule tâche de relevé créée : seules les deux autres sont créées.
+        simu3 = Simu(taches=TOUTES_TACHES[:1], statut_git="")
+        code, out = lancer(depot, racine, home, simu3)
+        verifie("relance partielle : tâches manquantes seulement", code == 0
+                and [c[3] for c in simu3.commandes if c[:2] == ["schtasks", "/create"]] == list(TOUTES_TACHES[1:]), out)
 
         # 4. Commande claude absente : avertissement et explication, ni Context7 ni installation de claude.
         t = T / "sansclaude"
@@ -181,6 +211,7 @@ def cas():
         simu = Simu(programmes=("git", "schtasks"))
         code, out = lancer(depot, racine, home, simu)
         verifie("sans claude : expliqué, rien lancé", code == 0 and "irm https://claude.ai/install.ps1 | iex" in out
+                and "winget install --id Anthropic.ClaudeCode -e --source winget" in out
                 and not any(c[0] == "claude" for c in simu.commandes)
                 and "/plugin install context7@context7-marketplace" in out, out)
 
@@ -191,13 +222,22 @@ def cas():
         code, out = lancer(depot, racine, home, simu)
         verifie("sans git : refus respecté", code == 0 and not any(c[:2] == ["winget", "install"] for c in simu.commandes)
                 and "https://git-scm.com" in out, out)
+        # 5 bis. git absent, installation acceptée : winget limité à sa source (pas msstore).
+        t = T / "sansgit2"
+        racine, depot, home = monter(t)
+        simu = Simu(programmes=("winget", "claude", "schtasks"))
+        code, out = lancer(depot, racine, home, simu)
+        verifie("sans git accepté : winget --source winget", code == 0
+                and [c for c in simu.commandes if c[:2] == ["winget", "install"]]
+                == [["winget", "install", "--id", "Git.Git", "-e", "--source", "winget"]], out)
 
         # 6. Python trop ancien : arrêt avant toute écriture.
         t = T / "vieux"
         racine, depot, home = monter(t)
         avant = instantane(t)
         code, out = lancer(depot, racine, home, Simu(version=(3, 9)))
-        verifie("Python 3.9 : arrêt", code == 1 and "Python 3.9" in out and instantane(t) == avant, out)
+        verifie("Python 3.9 : arrêt", code == 1 and "Python 3.9" in out and instantane(t) == avant
+                and "winget install --id Python.Python.3.13 -e --source winget" in out, out)
 
         # 7. Gardienne hors de la racine : arrêt.
         t = T / "horsracine"
@@ -252,6 +292,34 @@ def cas():
         code, out = lancer(depot, racine, home, simu)
         verifie("autre système : averti, sans winget ni tâches", code == 0 and "non pris en charge" in out
                 and not any(c[0] in ("winget", "schtasks") for c in simu.commandes), out)
+
+        # 13. Fichiers de la gardienne : CLAUDE.md existant laissé tel quel, espace du chemin échappé dans l'import.
+        t = T / "dossier avec espace"
+        racine, depot, home = monter(t)
+        g = racine / "gardienne"
+        (g / "CLAUDE.md").write_text("# ma gardienne\n", encoding="utf-8")
+        simu = Simu()
+        code, out = lancer(depot, racine, home, simu)
+        local = (g / "CLAUDE.local.md").read_text(encoding="utf-8")
+        verifie("gardienne : CLAUDE.md existant intact, import échappé", code == 0
+                and (g / "CLAUDE.md").read_text(encoding="utf-8") == "# ma gardienne\n" and "laissé tel quel" in out
+                and "Créer le CLAUDE.md et le CLAUDE.local.md de la gardienne (1 fichier(s)) ?" in simu.questions
+                and "dossier\\ avec\\ espace" in local and controle_imports_ok(local), out)
+
+        # 14. Gardienne absente de la ligne « Clients : » du bloc : pas d'import ; création refusée → liste finale.
+        t = T / "autrenom"
+        racine, depot, home = monter(t)
+        g = racine / "maison"
+        shutil.move(str(racine / "gardienne"), str(g))
+        depot = g / "modele"
+        code, out = lancer(depot, racine, home, Simu(), gardienne=g)
+        verifie("gardienne hors Clients : bloc non importé", code == 0 and "@" not in
+                (g / "CLAUDE.local.md").read_text(encoding="utf-8") and "« maison » n'est pas sur sa ligne" in out, out)
+        t = T / "refusgardienne"
+        racine, depot, home = monter(t)
+        code, out = lancer(depot, racine, home, Simu(oui=lambda q: "gardienne (" not in q))
+        verifie("gardienne : création refusée, rappelée à la fin", code == 0 and not (racine / "gardienne" / "CLAUDE.md").exists()
+                and "Créer le CLAUDE.md et le CLAUDE.local.md de la gardienne dans" in out.split("À faire à la main")[1], out)
 
         # 12. Questions : sans --racine ni --gardienne, les deux sont demandés (défauts tirés du dépôt).
         t = T / "questions"
