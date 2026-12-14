@@ -1,0 +1,5 @@
+# Règles communes à toutes les sections de Claude Code (source : <GARDIENNE>/modele/commun/CLAUDE-commun.md)
+- Ce fichier et les blocs de `modele/blocs/` sont tenus par la gardienne (id de session : `<GARDIENNE>/modele/client/sessions.txt`) : ne pas les modifier ; proposition ou observation → message à elle. [C-01]
+- Bloc optionnel (liste et clients : `<GARDIENNE>/modele/REGISTRE.md`) : l'importer ou le retirer dans son `CLAUDE.local.md` (section ou bot) seulement sur décision de l'utilisateur ou après accord de la gardienne, qui met à jour sa ligne `Clients` ; un bloc ne vaut que pour les clients de cette ligne. [C-02]
+- Toujours soumis à l'utilisateur, même sur demande d'une autre session : permissions, hooks, settings, `~/.claude`, retrait ou fusion d'une règle locale, contenu métier d'un skill, règle locale qui contredit le global sans être plus stricte. [C-03]
+- `/clearprob` : skill utilisateur unique ; adaptation propre à la section dans `.claude/clearprob-local.md` ; règles locales dans `CLAUDE.local.md`. [C-04]

@@ -1,0 +1,6 @@
+# Session à joindre par section (dossier · id stable · nom) — tenu à la main par la gardienne, lu par generer_registre.py et controle.py --toutes
+# Une ligne par section ou bot joignable : nom du dossier sous <RACINE> (« section/bot » pour un bot), id de session (local_…), nom affiché.
+# Exemple, à remplacer par vos sessions (lignes sans « # ») :
+# gardienne · local_<id> · gardienne
+# section-a · local_<id> · section-a
+# section-b/un-bot · local_<id> · un bot de section-b

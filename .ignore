@@ -1,0 +1,2 @@
+# Exclu des recherches de Claude (Grep, Glob) : archives périmées, gardées dans git. Pour y chercher, viser le dossier explicitement.
+historique/
