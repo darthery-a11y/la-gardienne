@@ -1,5 +1,7 @@
 # La gardienne
 
+> **In English.** La gardienne ("the keeper") is a rule system for [Claude Code](https://claude.com/claude-code) when you work across many folders. One dedicated session maintains the shared rules; every other session loads them from a single git-versioned source, so your CLAUDE.md files stop drifting apart. Sessions note which rules help or get in the way, and the keeper uses those notes to improve the rules over time. Includes two skills (`/clearprob`, `/skiller`), a check script and a guided Windows installer (`python installer.py --essai` for a dry run). **The rules and the rest of this README are in French**; Claude understands them whatever language you use with it. MIT licence.
+
 Un système de règles pour [Claude Code](https://claude.com/claude-code), tenu par une session dédiée : **la gardienne**.
 
 Quand on travaille avec Claude Code dans plusieurs dossiers (des « sections » : un projet, un domaine, un client), les règles de comportement se dupliquent, divergent et s'oublient. Ici, une seule session, la gardienne, écrit les règles partagées ; toutes les autres sessions les **chargent** depuis une source unique, versionnée par git. Le système observe aussi ses propres règles : celles qui servent, celles qui gênent, celles qu'il faut reformuler.
