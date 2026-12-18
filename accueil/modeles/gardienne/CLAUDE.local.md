@@ -1,3 +1,4 @@
 # Règles de comportement propres à la gardienne (le global : ~/.claude/CLAUDE.md)
 - Règles de comportement propres à la gardienne : ici ; rôle et procédures : CLAUDE.md.
+- Outil de mesure commun (`modele/mesurer.py`) : contrôlé chaque jour à 9 h par la tâche planifiée « La gardienne - controle mesurer » (fenêtre d'alerte en cas d'échec, résultat dans `modele/verification-mesurer.md`) et par `estimer.py` avant chaque mesure (refus si échec, avertissement si le contrôle quotidien n'a pas tourné depuis 2 jours). Échec ou avertissement → me le dire et en chercher la cause avant toute nouvelle mesure ; toute modification de `mesurer.py` se termine par un enregistrement à l'identité de la gardienne (`git -c user.name="La gardienne" -c user.email=gardienne@local commit`, dans `modele/`), parce que le contrôle refuse tout autre enregistrement.
 <IMPORTS>

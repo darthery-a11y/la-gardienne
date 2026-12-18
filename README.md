@@ -55,7 +55,7 @@ Pendant la régularisation, la gardienne publie le global et le commun normaleme
 | `generer_registre.py` | état des sections (`REGISTRE.md`, généré) |
 | `releve_observations.py` | relevé des observations sur les règles (utiles, gênantes, non respectées, jamais citées) ; partie « Outil ia » si l'outil est installé |
 | `restes.py` | repère les renvois cassés et les identifiants de règles retirées qui traînent encore dans les fichiers |
-| `recalcul_k.py`, `estimations.md` | **expérimental** : méthode d'estimation du coût en tokens d'une opération, calculée à la main, et recalcul du coefficient k d'après les estimations notées (affiche, n'écrit rien) |
+| `estimer.py`, `mesurer.py`, `verifier_mesurer.py`, `recalcul_k.py`, `estimations.md`, `couts-en-cours.md` | **expérimental** : estimation du coût en tokens d'une opération (fourchette notée, puis réel mesuré), contrôle quotidien de l'outil de mesure, recalcul du coefficient k d'après les estimations notées (partie « Estimation des coûts ») |
 | `tests-comportement/` | jeu de questions fixes pour tester le global en session neuve |
 | `ARCHITECTURE.md`, `PROTOCOLE.md` | cadre et procédures de la gardienne |
 | `ETAT.md`, `REPRISE.md` | points ouverts et rendez-vous de la gardienne ; reprise de sa tâche en cours après un `/clear` |
@@ -109,6 +109,20 @@ Le système observe ses propres règles :
 - la gardienne fait le **bilan** : pour chaque règle en cause, elle propose de la **garder, la changer ou la retirer**, avec la raison ; **vous décidez**, rien n'est retiré sans votre accord ;
 - le **lundi**, un contrôle (`client/controle.py --toutes`, sortie dans `<GARDIENNE>/controle.txt`) vérifie que chaque section charge bien ses règles.
 
+## Estimation des coûts (expérimental)
+Avant une opération coûteuse, Claude annonce une fourchette de coût en tokens calculée par `estimer.py` (méthode : partie Estimation de `comportement-general/regles-a-la-demande.md`), la note dans `estimations.md` dès votre accord (`--noter`), puis, en fin de travail, la complète par le coût réel (`--completer`) ; avant chaque `/clear`, la portion écoulée s'ajoute à `couts-en-cours.md` (`--en-cours`). La gardienne recalcule k, le coefficient qui corrige les fourchettes, à partir de ces lignes (`recalcul_k.py`) et vous le propose. Les valeurs livrées (k = 1,5 pour tout modèle) sont des valeurs d'origine (`ORIGINE.md`).
+
+**Ce que lit l'outil de mesure.** Le réel est mesuré par `mesurer.py` :
+- il lit les historiques de sessions de Claude Code, dans `~/.claude/projects/` (dossier personnel du système), et **seulement leurs compteurs** : nombre de réponses, d'appels d'outils et de tokens ; **jamais le texte** des messages, qu'il n'affiche, n'écrit ni ne renvoie ;
+- par défaut, seulement l'historique de la session qui le lance (identifiant donné par Claude Code dans la variable `CLAUDE_CODE_SESSION_ID`) et de ses sous-agents ; il refuse tout fichier hors de `~/.claude/projects/` ;
+- il n'écrit aucun fichier, n'ouvre aucune connexion et ne lance aucun programme. Son en-tête le décrit ; il est court, lisez-le.
+
+**Comment le vérifier.** `verifier_mesurer.py` contrôle l'outil : aucune modification non enregistrée dans git (dernier enregistrement à l'identité de la gardienne, ou venu du dépôt publié) ; code sans écriture, réseau, lancement de programme ni exécution de code ; essai sur un historique fabriqué dans un dossier personnel factice, avec relevé de chaque fichier ouvert ; tests. Lancez-le vous-même quand vous voulez : `python verifier_mesurer.py` (code 0 = bon). `estimer.py` le lance avant chaque mesure et **refuse de mesurer** s'il échoue (secours : calcul à la main, en tête d'`estimations.md`).
+
+**Contrôle quotidien (recommandé).** L'accueil et l'installateur proposent, avec confirmation, une tâche planifiée « La gardienne - controle mesurer » : chaque jour à 9 h, `verifier_mesurer.py --quotidien` écrit son résultat dans `<GARDIENNE>/modele/verification-mesurer.md` et affiche une fenêtre d'alerte en cas d'échec (par `msg.exe`, absent des éditions Famille de Windows : le résultat reste alors dans le fichier). Sans ce contrôle depuis plus de 2 jours, `estimer.py` avertit à chaque mesure. En cas d'échec ou d'avertissement, la gardienne vous le dit et en cherche la cause avant toute nouvelle mesure. Seule : `python installer.py --seulement mesure`. Retrait : « Désinstaller ».
+
+**Autorisation.** Pour que toutes les sections puissent lancer `estimer.py` sans question, l'installateur propose (avec confirmation, comme les autres règles de lecture) d'ajouter à `~/.claude/settings.json` la lecture du script et son lancement par `python "<chemin>"` (Bash et PowerShell).
+
 ## Installation sans l'accueil
 L'accueil est le chemin conseillé. Les deux voies suivantes restent possibles.
 
@@ -121,12 +135,13 @@ L'accueil est le chemin conseillé. Les deux voies suivantes restent possibles.
    - remplace `<RACINE>`, `<GARDIENNE>` (et `<ATELIER>` avec `--atelier`) dans les règles et met la date d'installation dans les fiches `MODULE.md` ;
    - copie le global, les règles à la demande, les skills `clearprob` et `skiller` (dans `~/.claude/skills/`) et le fichier commun (`<RACINE>/CLAUDE.md`), après sauvegarde de tout fichier existant dans `<GARDIENNE>/sauvegardes/<date-heure>/` ; avec `--garder-ancien`, l'ancien global et l'ancien commun restent actifs dans les dossiers de règles, comme décrit plus haut ;
    - rappelle, dans sa liste de fin, de créer le `CLAUDE.md` et le `CLAUDE.local.md` de la gardienne depuis `accueil/modeles/` : `python accueil/accueil.py sections --essai`, puis `--oui` (un fichier existant n'est jamais remplacé) ;
-   - ajoute deux autorisations de lecture dans `~/.claude/settings.json` (sauvegardé avant) : les règles à la demande, et l'adaptation de `/clearprob` de chaque section (`<RACINE>/*/.claude/clearprob-local.md`) ;
+   - ajoute des autorisations dans `~/.claude/settings.json` (sauvegardé avant) : lecture des règles à la demande et de l'adaptation de `/clearprob` de chaque section (`<RACINE>/*/.claude/clearprob-local.md`) ; lecture et lancement d'`estimer.py` (`Read(...)`, `Bash(python "<chemin>":*)`, `PowerShell(python "<chemin>":*)`) ;
    - propose d'ajouter Context7 (sans clé) ;
    - propose trois tâches planifiées : relevé le 1er et le 16 du mois à 9 h (deux tâches, car `schtasks` n'accepte qu'un jour par tâche mensuelle), contrôle de toutes les sections le lundi à 9 h ; scripts dans `<GARDIENNE>/taches/` ; sorties en UTF-8 avec BOM, lisibles par Windows PowerShell 5.1 comme par PowerShell 7 ; fréquence modifiable dans le Planificateur de tâches ;
+   - propose (recommandé) le contrôle quotidien de l'outil de mesure : tâche « La gardienne - controle mesurer », chaque jour à 9 h (partie « Estimation des coûts ») ;
    - génère l'état des sections (`REGISTRE.md`, par `generer_registre.py`), cité par le fichier commun ;
    - propose d'enregistrer les chemins remplacés et le registre dans l'historique git de la gardienne.
-   Une réponse autre que « o » laisse l'action de côté (et l'ajoute à la liste « À faire à la main » de la fin) ; refuser le remplacement des chemins ou la copie des règles arrête l'installation. Options : `--oui` (tout accepter, après lecture de l'essai), `--sans ETAPE` (refuser une action, répétable ; l'essai la montre refusée), `--seulement taches` (les tâches planifiées seules).
+   Une réponse autre que « o » laisse l'action de côté (et l'ajoute à la liste « À faire à la main » de la fin) ; refuser le remplacement des chemins ou la copie des règles arrête l'installation. Options : `--oui` (tout accepter, après lecture de l'essai), `--sans ETAPE` (refuser une action, répétable ; l'essai la montre refusée), `--seulement taches` (les tâches planifiées de l'évaluation seules), `--seulement mesure` (le contrôle quotidien de l'outil de mesure seul).
 5. Faites ensuite les étapes de la liste finale : création de la gardienne, première session dans son dossier, `client/sessions.txt`, approbation des imports externes, contrôle. Outil `ia` : `python accueil/accueil.py ia --essai`, puis `--oui`.
 
 Relancer `installer.py` ne refait que ce qui manque. Il ne touche jamais aux autres fichiers de `~/.claude`.
@@ -136,7 +151,7 @@ Relancer `installer.py` ne refait que ce qui manque. Il ne touche jamais aux aut
 2. **Configuration.** Créez `~/.la-gardienne/installation.json` : `{"racine": "<RACINE>", "gardienne": "<RACINE>/gardienne"}` (chemins réels ; ajoutez `"atelier"` et `"ia_debut": "JJ/MM/AAAA"` si vous installez l'outil `ia`).
 3. **Chemins dans les règles.** Dans les fichiers `.md` et `.txt` de `modele/` (sauf `README.md`, `ARCHITECTURE.md` et le dossier `accueil/`, qui expliquent les noms), remplacez `<RACINE>`, `<GARDIENNE>` et `<ATELIER>` par vos chemins réels. Liste des fichiers concernés : `grep -rl "<RACINE>\|<GARDIENNE>\|<ATELIER>" --include=*.md --include=*.txt .` dans `modele/`.
 4. **Sauvegarde.** Si vous avez déjà un `~/.claude/CLAUDE.md` ou un `<RACINE>/CLAUDE.md`, copiez-les à part : ils vont être remplacés. Reprenez ensuite ce qui vous est propre dans les règles locales (`CLAUDE.local.md`) ou dans les sources de la gardienne (méthode : `accueil/REGULARISATION.md`).
-5. **Autorisations de lecture.** Dans `~/.claude/settings.json`, ajoutez à `permissions.allow` : `"Read(~/.claude/regles-a-la-demande.md)"`, et la lecture de `<RACINE>/*/.claude/clearprob-local.md` (forme `Read(~/<chemin relatif au dossier personnel>/*/.claude/clearprob-local.md)`). Sans cela, les renvois « À la demande » du global sont refusés hors de `~/.claude`.
+5. **Autorisations de lecture.** Dans `~/.claude/settings.json`, ajoutez à `permissions.allow` : `"Read(~/.claude/regles-a-la-demande.md)"`, et la lecture de `<RACINE>/*/.claude/clearprob-local.md` (forme `Read(~/<chemin relatif au dossier personnel>/*/.claude/clearprob-local.md)`). Sans cela, les renvois « À la demande » du global sont refusés hors de `~/.claude`. Pour `estimer.py` depuis toutes les sections : `"Read(<chemin de modele>/estimer.py)"` (même forme), `"Bash(python \"<chemin de modele>\\estimer.py\":*)"` et la même règle avec `PowerShell`.
 6. **Dépôt git de la gardienne.** Dans `modele/`, gardez l'historique ou repartez de zéro (`git init`, premier commit) ; `publier_module.py` commite à chaque publication.
 7. **Fiches.** Dans `comportement-general/MODULE.md` et `clearprob/MODULE.md`, remplacez `JJ/MM/AAAA` (ligne « Version ») par la date d'installation.
 8. **Première publication**, depuis `<RACINE>/gardienne/` (essayez d'abord avec `--dry-run`) :
@@ -149,6 +164,7 @@ Relancer `installer.py` ne refait que ce qui manque. Il ne touche jamais aux aut
 9. **La session gardienne.** Copiez `accueil/modeles/gardienne/` dans `<RACINE>/gardienne/` (`CLAUDE.md`, `CLAUDE.local.md`, `.claude/clearprob-local.md`), en remplaçant les noms génériques ; retirez la ligne `<IMPORTS>` du `CLAUDE.local.md` (ou mettez-y l'import d'un bloc). Ouvrez une session Claude Code dans ce dossier : c'est la gardienne. Donnez-lui les droits d'écriture voulus (dans `<RACINE>/gardienne/.claude/settings.local.json`), en restant maître de chaque autorisation.
 10. **Sessions joignables.** Remplissez `client/sessions.txt` (id de chaque session de section, pour que les sessions s'écrivent entre elles).
 11. **Vérification.** Ouvrez une session neuve dans une section et vérifiez les points techniques T1 à T5 (`ARCHITECTURE.md`, fin). Puis `python modele/client/controle.py --toutes` et `python modele/generer_registre.py`.
+12. **Contrôle quotidien de l'outil de mesure** (recommandé) : tâche planifiée qui lance chaque jour `python "<RACINE>/gardienne/modele/verifier_mesurer.py" --quotidien` (Planificateur de tâches de Windows ; ailleurs, cron).
 
 ## Désinstaller
 Dans cet ordre (chaque geste se fait à la main ; rien n'est supprimé par un script) :
@@ -157,13 +173,15 @@ Dans cet ordre (chaque geste se fait à la main ; rien n'est supprimé par un sc
    schtasks /delete /tn "La gardienne - releve 1" /f
    schtasks /delete /tn "La gardienne - releve 16" /f
    schtasks /delete /tn "La gardienne - controle" /f
+   schtasks /delete /tn "La gardienne - controle mesurer" /f
    ```
+   puis, si vous ne gardez rien, le dossier `<GARDIENNE>/taches/` (scripts des tâches) et leurs sorties (`releve.txt`, `controle.txt`, `controle-mesurer.txt`). Sans la tâche « controle mesurer », `estimer.py` avertit à chaque mesure que le contrôle quotidien n'a pas tourné.
 2. **Règles chargées par toutes les sessions** : retirez ou remplacez `~/.claude/CLAUDE.md` (le global), `~/.claude/regles-a-la-demande.md` et `<RACINE>/CLAUDE.md` (le fichier commun), ainsi que les skills `~/.claude/skills/clearprob/` et `~/.claude/skills/skiller/`.
 3. **Remettre vos anciens fichiers** :
    - environnement déjà utilisé, avec un point de retour : depuis `<GARDIENNE>`, `python modele/sauvegardes/restaurer.py verifier avant-accueil`, puis `python modele/sauvegardes/restaurer.py appliquer avant-accueil --oui` (remet le global, les règles à la demande, les réglages, les skills et l'ancien fichier commun tels qu'avant l'accueil ; `sauvegardes/LISEZMOI.md`) ;
    - sinon : chaque fichier remplacé a été copié avant, dans `<GARDIENNE>/sauvegardes/<date-heure>/` (sous-dossier home pour le dossier personnel, racine pour le fichier commun, accueil pour `client/sessions.txt`) ; recopiez-le à sa place. Pendant une régularisation, retirez aussi `~/.claude/rules/anciennes-regles-globales.md` et `<RACINE>/.claude/rules/anciennes-regles-communes.md` après avoir remis les anciens fichiers (sinon ces règles seraient chargées deux fois) ;
    - poste neuf : il n'y a rien à remettre ; supprimer les fichiers de l'étape 2 suffit.
-4. **Autorisations de lecture** : dans `~/.claude/settings.json`, retirez de `permissions.allow` les deux lignes ajoutées par l'installateur, `"Read(~/.claude/regles-a-la-demande.md)"` et `"Read(<racine>/*/.claude/clearprob-local.md)"` (sous la forme écrite par l'installateur, commençant par ~/ ou //). Si le point de retour a été appliqué, le fichier est déjà revenu à son état d'avant.
+4. **Autorisations de lecture** : dans `~/.claude/settings.json`, retirez de `permissions.allow` les lignes ajoutées par l'installateur, `"Read(~/.claude/regles-a-la-demande.md)"` et `"Read(<racine>/*/.claude/clearprob-local.md)"` (sous la forme écrite par l'installateur, commençant par ~/ ou //), ainsi que les trois lignes d'`estimer.py` (`Read(...estimer.py)`, `Bash(python "...estimer.py":*)`, `PowerShell(python "...estimer.py":*)`). Si le point de retour a été appliqué, le fichier est déjà revenu à son état d'avant.
 5. **Context7** (si vous l'aviez ajouté par l'installateur et n'en voulez plus) : `claude mcp remove context7 --scope user`.
 6. **Outil `ia`** (si installé) : sa propre procédure, `<ATELIER>/aiguilleur/MODE-EMPLOI.md`, partie 12 « Retirer l'outil ».
 7. **Dossiers** : `~/.la-gardienne/` (configuration de l'accueil), puis, si vous ne gardez rien, les dossiers de la gardienne et de l'atelier. Ne supprimez pas vos autres sections : elles ne dépendent de La gardienne que par les fichiers de l'étape 2.
@@ -205,13 +223,16 @@ Deux skills lancés par vous, en tapant la commande dans une session Claude Code
 - **Accents sous PowerShell** : si les accents s'affichent mal (« Ã© ») ou si un test s'arrête sur `UnicodeEncodeError`, passez la console en UTF-8 : `$env:PYTHONUTF8=1` (et, pour la sortie d'un programme dans un tube, `[Console]::OutputEncoding = [Text.Encoding]::UTF8`).
 
 ## Tests
-Tous travaillent dans des dossiers temporaires, avec un dossier personnel et des commandes simulés : ils n'installent rien, n'appellent aucun service en ligne et ne touchent pas à votre `~/.claude`. Depuis le dossier du dépôt (`modele/`) :
+Tous travaillent dans des dossiers temporaires, avec un dossier personnel et des commandes simulés : ils n'installent rien, n'appellent aucun service en ligne et ne touchent pas à votre `~/.claude` ; les tests de l'outil de mesure n'utilisent que des historiques de sessions fabriqués, jamais les vôtres. Depuis le dossier du dépôt (`modele/`) :
 ```
 python test_publier.py
 python test_releve.py
 python client/test_controle.py
 python test_installer.py
 python test_recalcul_k.py
+python test_estimer.py
+python test_mesurer.py
+python test_verifier_mesurer.py
 python test_restes.py
 python sauvegardes/test_restaurer.py
 python accueil/test_accueil.py

@@ -17,8 +17,8 @@ Méthode : k ← (k × n + r) ÷ (n + 1), ligne par ligne, dans l'ordre du fichi
 r est lu dans le dernier champ (« r = 1,58 ») ; à défaut, calculé : réel ÷ haut sans k.
 Une ligne qui contient le mot « exclue » est affichée mais n'entre pas dans le calcul, même si son format est incomplet.
 Une ligne datée qui ne suit pas le format est signalée comme « non comprise ».
-Une ligne provisoire (réel « à compléter ») est signalée « réel absent » (code 1).
-k par type : moyenne des r d'un type qui a au moins 5 lignes retenues.
+Une ligne provisoire (« à compléter », écrite par estimer.py --noter) est signalée « réel absent » (code 1).
+k par type : moyenne des r d'un type qui a au moins 5 lignes retenues (lue aussi par estimer.py).
 Tests : python test_recalcul_k.py
 """
 import argparse
@@ -67,7 +67,7 @@ def lire_ligne(ligne):
 
 
 def recalculer(lignes, k0=1.5, n0=1, attente=None):
-    """attente : liste remplie des lignes provisoires (réel « à compléter »)."""
+    """attente : liste remplie des lignes provisoires (réel « à compléter », écrites par estimer.py --noter)."""
     k, n = k0, n0
     retenues, exclues, incomprises = [], [], []
     for num, ligne in enumerate(lignes, 1):
@@ -136,7 +136,7 @@ def main(argv=None):
                 print(f"r moyen par {nom} : " + " ; ".join(f"{g} {virgule(m)} ({c})" for g, (m, c) in groupes.items()))
         par_type = {g: m for g, (m, c) in moyennes(retenues, "type").items() if c >= SEUIL_TYPE}
         if par_type:
-            print(f"k par type (au moins {SEUIL_TYPE} mesures) : "
+            print(f"k par type (au moins {SEUIL_TYPE} mesures, utilisé par estimer.py) : "
                   + " ; ".join(f"{g} {virgule(m)}" for g, m in par_type.items()))
     if not retenues:
         print("Aucune ligne retenue : k inchangé.")

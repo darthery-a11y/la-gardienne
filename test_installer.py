@@ -515,12 +515,77 @@ def cas_corrections():
         verifie("--sans registre : refus montré", "REFUS  Générer l'état des sections" in out, out)
 
 
+def cas_mesure():
+    """Système d'estimation : autorisations d'estimer.py et contrôle quotidien de l'outil de mesure (étape mesure)."""
+    with tempfile.TemporaryDirectory() as tmp:
+        T = Path(tmp)
+        racine, depot, home = monter(T / "a")
+        g = racine / "gardienne"
+        # sans les outils dans le dépôt : ni autorisation d'estimer.py, ni tâche de contrôle
+        simu = Simu()
+        code, out = lancer(depot, racine, home, simu, "--oui", "--sans", "taches")
+        verifie("mesure : rien proposé si le dépôt n'a pas les outils", code == 0 and "estimer.py" not in out
+                and TACHE not in out, out)
+        for f in ("estimer.py", "verifier_mesurer.py", "mesurer.py"):
+            (depot / f).write_text("# faux\n", encoding="utf-8")
+        (home / ".claude" / "settings.json").unlink()
+        simu = Simu()
+        code, out = lancer(depot, racine, home, simu, "--oui", "--sans", "taches")
+        allow = json.loads((home / ".claude" / "settings.json").read_text(encoding="utf-8"))["permissions"]["allow"]
+        script = depot / "estimer.py"
+        attendues = ["Read(~/" + script.relative_to(home).as_posix() + ")" if str(script).startswith(str(home))
+                     else "Read(//" + script.as_posix()[0].lower() + script.as_posix()[2:] + ")",
+                     f'Bash(python "{script}":*)', f'PowerShell(python "{script}":*)']
+        verifie("lecture : estimer.py autorisé (lecture, Bash, PowerShell), avec les autres règles",
+                code == 0 and all(a in allow for a in attendues) and "Read(~/.claude/regles-a-la-demande.md)" in allow,
+                f"{allow}\n{out}")
+        creees = [c for c in simu.commandes if c[:2] == ["schtasks", "/create"]]
+        cmd = (g / "taches" / "controle-mesurer.cmd").read_text(encoding="utf-8")
+        verifie("mesure : tâche quotidienne à 9 h, verifier_mesurer.py --quotidien, sortie à part",
+                [c[3] for c in creees] == [TACHE] and creees[0][-4:] == ["/sc", "daily", "/st", "09:00"]
+                and f'"{depot / "verifier_mesurer.py"}" --quotidien' in cmd and "controle-mesurer.txt" in cmd, out)
+        # deuxième passage : tout déjà en place, rien redemandé
+        simu = Simu(taches=(TACHE,), statut_git="")
+        code, out = lancer(depot, racine, home, simu, "--oui", "--sans", "taches")
+        verifie("mesure : déjà en place, rien redemandé", code == 0 and "« La gardienne - controle mesurer » déjà "
+                "présente" in out and not [c for c in simu.commandes if c[:2] == ["schtasks", "/create"]]
+                and allow == json.loads((home / ".claude" / "settings.json").read_text(encoding="utf-8"))
+                ["permissions"]["allow"], out)
+        # refus : rappel du lancement quotidien à la main ; essai : montré, rien fait
+        code, out = lancer(depot, racine, home, Simu(), "--oui", "--sans", "taches", "--sans", "mesure")
+        fin = out.split("À faire à la main")[1]
+        verifie("--sans mesure : refus montré, lancement quotidien à la main rappelé", code == 0
+                and "REFUS  Créer la tâche planifiée « La gardienne - controle mesurer »" in out
+                and "verifier_mesurer.py\" --quotidien" in fin, out)
+        simu = Simu()
+        code, out = lancer(depot, racine, home, simu, "--essai", "--seulement", "mesure")
+        verifie("--seulement mesure --essai : seule cette tâche montrée, rien créé", code == 0
+                and "ESSAI  Créer la tâche planifiée « La gardienne - controle mesurer »" in out
+                and "releve" not in out and not [c for c in simu.commandes if c[:2] == ["schtasks", "/create"]], out)
+        simu = Simu(windows=False)
+        code, out = lancer(depot, racine, home, simu, "--oui", "--seulement", "mesure")
+        verifie("mesure hors Windows : lancement quotidien à la main (cron) rappelé", code == 0
+                and "--quotidien" in out.split("À faire à la main")[1], out)
+        # étape marquée dans la configuration de l'accueil
+        conf = home / installer.CONFIG_DEFAUT
+        conf.parent.mkdir(parents=True, exist_ok=True)
+        conf.write_text(json.dumps({"racine": str(racine), "gardienne": str(g), "etapes": {}}), encoding="utf-8")
+        code, out = lancer(depot, racine, home, Simu(), "--oui", "--seulement", "mesure")
+        etapes = json.loads(conf.read_text(encoding="utf-8"))["etapes"]
+        verifie("--seulement mesure : étape « mesure » marquée faite, seule", code == 0
+                and etapes.get("mesure", {}).get("statut") == "fait" and "evaluation" not in etapes, out)
+
+
+TACHE = installer.TACHE_MESURE[0]
+
+
 if __name__ == "__main__":
     if hasattr(sys.stdout, "reconfigure"):
         sys.stdout.reconfigure(encoding="utf-8", errors="replace")
     cas()
     cas_v2()
     cas_corrections()
+    cas_mesure()
     print(f"Total : {sum(resultats)}/{len(resultats)} réussis")
     print("OK" if all(resultats) else "ÉCHECS")
     sys.exit(0 if all(resultats) else 1)

@@ -74,6 +74,7 @@ ETAPES = [
     ("sessions", "Sessions créées et enregistrées", "6"),
     ("imports", "Imports externes approuvés", "7"),
     ("evaluation", "Évaluation des règles (tâches planifiées)", "8"),
+    ("mesure", "Contrôle quotidien de l'outil de mesure (tâche planifiée, recommandé)", "8"),
     # outil ia avant les comptes : son environnement apporte keyring, absent du Python du système
     ("ia", "Outil ia installé", "9"),
     ("comptes", "Comptes des IA gratuites", "10"),
@@ -440,12 +441,13 @@ class Accueil:
             "chemins": self.commande("detecter") + "  puis  " + self.commande("chemins --auto --essai"),
             "placer": self.commande("placer --essai"),
             "retour": self.commande("point-de-retour --essai"),
-            "regles": f'python "{(self.modele() or self.depot) / "installer.py"}" --essai --sans taches',
+            "regles": f'python "{(self.modele() or self.depot) / "installer.py"}" --essai --sans taches --sans mesure',
             "sections": self.commande("sections --essai"),
             "sessions": self.commande("session <dossier> <id> --essai"),
             "imports": f'python "{(self.modele() or self.depot) / "client" / "controle.py"}" --toutes'
                        + "".join(f' "{x}"' for x in installer.args_controle(self.home)),
             "evaluation": f'python "{(self.modele() or self.depot) / "installer.py"}" --seulement taches --essai',
+            "mesure": f'python "{(self.modele() or self.depot) / "installer.py"}" --seulement mesure --essai',
             "comptes": self.commande_coffre("comptes"),
             "ia": self.commande("ia --essai"),
             "fin": self.commande("fin --essai"),

@@ -9,8 +9,12 @@ Usage, depuis le dossier du dépôt cloné :
 Options : --racine DIR (dossier des sections)  --gardienne DIR (dossier de la gardienne, dans la racine)
           --atelier DIR (atelier de l'outil ia, facultatif : remplace <ATELIER>)
           --sans ETAPE (répétable : refuse cette action ; ETAPE parmi copie, chemins, regles, ancien, gardienne,
-          lecture, context7, git, taches, registre, commit ; refus montré aussi en essai)
+          lecture, context7, git, taches, mesure, registre, commit ; refus montré aussi en essai)
           --seulement taches (ne fait que les tâches planifiées de l'évaluation des règles)
+          --seulement mesure (ne fait que la tâche planifiée du contrôle quotidien de l'outil de mesure,
+          verifier_mesurer.py --quotidien, chaque jour à 9 h ; recommandée)
+Lecture (étape « lecture ») : règles à la demande, adaptations de /clearprob, et estimer.py (lecture du script et
+lancement par python "<chemin>" depuis toutes les sections).
           --garder-ancien (environnement déjà utilisé : l'ancien global et l'ancien <racine>/CLAUDE.md restent
           actifs, recopiés dans les dossiers de règles que Claude Code charge au démarrage de toute session :
           ~/.claude/rules/anciennes-regles-globales.md et <racine>/.claude/rules/anciennes-regles-communes.md ;
@@ -59,8 +63,8 @@ ANCIENS = {("home", ".claude/CLAUDE.md"): ("home", ".claude/rules/anciennes-regl
            ("racine", "CLAUDE.md"): ("racine", ".claude/rules/anciennes-regles-communes.md", "communes")}
 ENTETE_ANCIEN = "temporaire, retiré par la gardienne à la fin de la régularisation"
 APPROBATIONS = ".claude.json"  # approbations des imports : fichier de Claude Code, dans le dossier personnel
-ETAPES_SANS = ("copie", "chemins", "regles", "ancien", "gardienne", "lecture", "context7", "git", "taches", "registre",
-               "commit")
+ETAPES_SANS = ("copie", "chemins", "regles", "ancien", "gardienne", "lecture", "context7", "git", "taches", "mesure",
+               "registre", "commit")
 CONFIG_DEFAUT = ".la-gardienne/installation.json"
 
 
@@ -162,6 +166,11 @@ TACHES = [
     ("La gardienne - controle", "controle.cmd", ["client/controle.py", "--toutes"], "controle.txt",
      ["/sc", "weekly", "/d", "MON", "/st", "09:00"]),
 ]
+# Contrôle quotidien de l'outil de mesure (étape « mesure », recommandée) : verifier_mesurer.py --quotidien vérifie
+# que mesurer.py n'a pas été modifié et ne lit que les compteurs des historiques de sessions ; résultat dans
+# modele/verification-mesurer.md, fenêtre d'alerte (msg.exe) en cas d'échec.
+TACHE_MESURE = ("La gardienne - controle mesurer", "controle-mesurer.cmd", ["verifier_mesurer.py", "--quotidien"],
+                "controle-mesurer.txt", ["/sc", "daily", "/st", "09:00"])
 # --source winget : évite la source msstore, qui échoue sur une machine neuve (erreur de certificat 0x8a15005e).
 # --accept-*-agreements : winget lancé par ce script n'affiche pas ses questions ; sur une machine neuve, il
 # attendrait sans fin l'acceptation de ses conditions. L'accord de l'utilisateur est demandé juste avant.
@@ -233,6 +242,7 @@ class Installateur:
         self.config = Path(config) if config else None  # configuration de l'accueil (étapes marquées)
         self.anciens = []  # (fichier remplacé, fichier des anciennes règles) : anciennes règles gardées actives
         self.taches_ok = False
+        self.mesure_ok = False
         self.horodatage = datetime.datetime.now().strftime("%Y%m%d-%H%M%S")
         self.textes = {}  # fichier du dépôt -> texte après remplacement des chemins (sert aux copies)
         self.manuel = []  # étapes laissées à l'utilisateur, rappelées à la fin
@@ -462,59 +472,79 @@ class Installateur:
             self.refuse(f"Créer le CLAUDE.md et le CLAUDE.local.md de la gardienne dans {self.gardienne} "
                         "(README, Installation à la main, étape 8).")
 
-    def motif_clearprob(self):
-        """Motif de lecture des adaptations de /clearprob de chaque section : <RACINE>/*/.claude/clearprob-local.md,
-        sous la forme des règles Read de Claude Code (~/ si la racine est dans le dossier personnel, sinon // suivi
+    def motif_lecture(self, chemin):
+        """Chemin sous la forme des règles Read de Claude Code (~/ s'il est dans le dossier personnel, sinon // suivi
         du chemin POSIX, lettre de lecteur en minuscule : C:/x devient //c/x)."""
         try:
-            rel = self.racine.relative_to(self.home).as_posix()
-            base = "~/" + rel if rel != "." else "~"
+            rel = Path(chemin).relative_to(self.home).as_posix()
+            return "~/" + rel if rel != "." else "~"
         except ValueError:
-            p = self.racine.as_posix()
-            base = "//" + (p[0].lower() + p[2:] if re.match(r"[A-Za-z]:/", p) else p.lstrip("/"))
-        return base.rstrip("/") + "/*/.claude/clearprob-local.md"
+            p = Path(chemin).as_posix()
+            return "//" + (p[0].lower() + p[2:] if re.match(r"[A-Za-z]:/", p) else p.lstrip("/"))
+
+    def motif_clearprob(self):
+        """Motif de lecture des adaptations de /clearprob de chaque section : <RACINE>/*/.claude/clearprob-local.md."""
+        return self.motif_lecture(self.racine).rstrip("/") + "/*/.claude/clearprob-local.md"
+
+    def regles_estimer(self):
+        """Autorisations d'estimer.py depuis toutes les sections : lecture du script et lancement par
+        python "<chemin>" (Bash et PowerShell). Vide si le dépôt n'a pas estimer.py."""
+        if not (self.depot / "estimer.py").exists():
+            return []
+        script = self.modele / "estimer.py"
+        lancement = f'python "{script}":*'
+        return [f"Read({self.motif_lecture(script)})", f"Bash({lancement})", f"PowerShell({lancement})"]
 
     def regler_lecture(self):
         f = self.home / ".claude" / "settings.json"
-        voulus = [(LECTURE, "lecture des règles à la demande", "sans cela, les renvois « À la demande » du global "
-                   "sont refusés"),
-                  (self.motif_clearprob(), "lecture des adaptations de /clearprob des sections",
+        voulus = [(f"Read({LECTURE})", "lecture des règles à la demande", "sans cela, les renvois « À la demande » "
+                   "du global sont refusés"),
+                  (f"Read({self.motif_clearprob()})", "lecture des adaptations de /clearprob des sections",
                    "sans cela, /clearprob demande une autorisation pour lire celle d'un dossier parent")]
+        # estimer.py : lancé depuis toutes les sections (partie Estimation des règles à la demande) ; lecture du script
+        # et lancement par python "<chemin>", sous Bash et sous PowerShell.
+        for regle in self.regles_estimer():
+            voulus.append((regle, "estimer.py depuis les sections (" + regle.split("(")[0] + ")",
+                           "sans cela, chaque estimation demande une autorisation"))
         try:
             reglages = json.loads(f.read_text(encoding="utf-8")) if f.exists() else {}
             if not isinstance(reglages, dict):
                 raise ValueError("pas un objet JSON")
         except (OSError, ValueError) as e:
             self.dire("ÉCART", f"{f} illisible ({e}) : non modifié")
-            for motif, _, _ in voulus:
-                self.manuel.append(f"Ajouter \"Read({motif})\" à permissions.allow dans {f}.")
+            for regle, _, _ in voulus:
+                self.manuel.append(f"Ajouter \"{regle}\" à permissions.allow dans {f}.")
             return
         allow = reglages.get("permissions", {}).get("allow", [])
         manquants = []
-        for motif, quoi, raison in voulus:
+        for regle, quoi, raison in voulus:
             couvert = None
+            lu = re.fullmatch(r"Read\((.+)\)", regle)
             for r in allow if isinstance(allow, list) else []:
-                m = re.fullmatch(r"Read\((.+)\)", r) if isinstance(r, str) else None
-                if r == "Read" or (m and fnmatch.fnmatch(motif, m.group(1).replace("\\", "/"))):
+                if not isinstance(r, str):
+                    continue
+                m = re.fullmatch(r"Read\((.+)\)", r)
+                if r == regle or (lu and (r == "Read" or (m and fnmatch.fnmatch(lu.group(1),
+                                                                               m.group(1).replace("\\", "/"))))):
                     couvert = r
                     break
             if couvert:
                 self.dire("OK", f"{quoi} autorisée ({couvert})")
             else:
-                manquants.append((motif, quoi, raison))
+                manquants.append((regle, quoi, raison))
         if not manquants:
             return
-        regles = ", ".join(f'"Read({m})"' for m, _, _ in manquants)
+        regles = ", ".join(f'"{r}"' for r, _, _ in manquants)
         if self.accord(f"Ajouter {regles} à permissions.allow de {f}", "lecture"):
             if f.exists():
                 self.dire("SAUVE", f"{f} → {self.sauvegarder(f, 'home', '.claude/settings.json')}")
-            for motif, quoi, _ in manquants:
-                reglages.setdefault("permissions", {}).setdefault("allow", []).append(f"Read({motif})")
+            for regle, quoi, _ in manquants:
+                reglages.setdefault("permissions", {}).setdefault("allow", []).append(regle)
             self.ecrire(f, json.dumps(reglages, ensure_ascii=False, indent=2) + "\n")
             self.dire("FAIT", " ; ".join(q for _, q, _ in manquants) + " : autorisée")
         else:
-            for motif, _, raison in manquants:
-                self.refuse(f"Ajouter \"Read({motif})\" à permissions.allow dans {f} : {raison}.")
+            for regle, _, raison in manquants:
+                self.refuse(f"Ajouter \"{regle}\" à permissions.allow dans {f} : {raison}.")
 
     def installer_context7(self):
         f = self.home / ".claude" / "settings.json"
@@ -550,30 +580,53 @@ class Installateur:
         self.dire("INFO", "évaluation des règles : relevé des observations le 1er et le 16 (bilan tous les 15 jours, "
                           "lu par la gardienne : règles gardées, retirées ou changées, sur vos décisions), contrôle "
                           "des sections le lundi")
-        en_place = 0
-        for nom, fichier, args, sortie, planif in TACHES:
-            if self.s.lancer(["schtasks", "/query", "/tn", nom])[0] == 0:
-                self.dire("OK", f"tâche planifiée « {nom} » déjà présente")
-                en_place += 1
-                continue
-            cmd = self.gardienne / "taches" / fichier
-            script = self.modele / Path(*args[0].split("/"))
-            py, fichier_sortie = f'"{self.s.python()}"', f'"{self.gardienne / sortie}"'
-            ligne = " ".join([py, f'"{script}"', *args[1:]])
-            # Sortie en UTF-8 avec BOM : sans BOM, Get-Content de Windows PowerShell 5.1 la lit en ANSI (« Ã© »).
-            # Le BOM est écrit à part, puis la sortie ajoutée : les scripts fixent eux-mêmes leur encodage (utf-8).
-            contenu = ("@echo off\r\nchcp 65001 >nul\r\nset PYTHONUTF8=1\r\nset PYTHONUNBUFFERED=1\r\n"
-                       f"{py} -c \"import sys; open(sys.argv[1], 'wb').write(b'\\xef\\xbb\\xbf')\" {fichier_sortie}\r\n"
-                       f"{ligne} >> {fichier_sortie} 2>&1\r\n")
-            self.dire("INFO", f"« {nom} » ({' '.join(planif)}) : {args[0]} → sortie dans {self.gardienne / sortie}")
-            if self.accord(f"Créer la tâche planifiée « {nom} » (script {cmd})", "taches"):
-                self.ecrire(cmd, contenu)
-                code, out = self.s.lancer(["schtasks", "/create", "/tn", nom, "/tr", f'"{cmd}"', *planif])
-                self.dire("FAIT" if code == 0 else "ÉCHEC", f"tâche « {nom} »" + ("" if code == 0 else " : " + out.strip()[-200:]))
-                en_place += code == 0
-            else:
-                self.refuse(f"Lancer de temps en temps : python \"{script}\" {' '.join(args[1:])}".rstrip())
+        en_place = sum(self.creer_tache(*t, etape="taches") for t in TACHES)
         self.taches_ok = en_place == len(TACHES)
+
+    def planifier_mesure(self):
+        """Étape « mesure » (recommandée) : contrôle quotidien de l'outil de mesure par tâche planifiée."""
+        if not (self.depot / "verifier_mesurer.py").exists():
+            return
+        script = self.modele / "verifier_mesurer.py"
+        self.dire("INFO", "contrôle de l'outil de mesure (recommandé) : chaque jour à 9 h, verifier_mesurer.py "
+                          "vérifie que mesurer.py n'a pas été modifié et ne lit que les compteurs de tokens des "
+                          "historiques de sessions ; résultat dans modele/verification-mesurer.md, fenêtre d'alerte "
+                          "en cas d'échec. Sans lui, estimer.py avertit à chaque mesure (contrôle de plus de 2 jours).")
+        if not self.s.windows():
+            self.dire("INFO", "tâche planifiée : Windows seulement ; ailleurs, lancer chaque jour : "
+                              f"python \"{script}\" --quotidien (cron).")
+            self.refuse(f"Lancer chaque jour : python \"{script}\" --quotidien")
+            return
+        if not self.s.trouver("schtasks"):
+            self.dire("INFO", "tâche planifiée : schtasks introuvable.")
+            self.refuse(f"Lancer chaque jour : python \"{script}\" --quotidien")
+            return
+        self.mesure_ok = bool(self.creer_tache(*TACHE_MESURE, etape="mesure",
+                                               refus=f"Lancer chaque jour : python \"{script}\" --quotidien"))
+
+    def creer_tache(self, nom, fichier, args, sortie, planif, etape, refus=None):
+        """Crée une tâche planifiée (script .cmd dans <gardienne>/taches/) après accord. → 1 si en place, sinon 0."""
+        if self.s.lancer(["schtasks", "/query", "/tn", nom])[0] == 0:
+            self.dire("OK", f"tâche planifiée « {nom} » déjà présente")
+            return 1
+        cmd = self.gardienne / "taches" / fichier
+        script = self.modele / Path(*args[0].split("/"))
+        py, fichier_sortie = f'"{self.s.python()}"', f'"{self.gardienne / sortie}"'
+        ligne = " ".join([py, f'"{script}"', *args[1:]])
+        # Sortie en UTF-8 avec BOM : sans BOM, Get-Content de Windows PowerShell 5.1 la lit en ANSI (« Ã© »).
+        # Le BOM est écrit à part, puis la sortie ajoutée : les scripts fixent eux-mêmes leur encodage (utf-8).
+        contenu = ("@echo off\r\nchcp 65001 >nul\r\nset PYTHONUTF8=1\r\nset PYTHONUNBUFFERED=1\r\n"
+                   f"{py} -c \"import sys; open(sys.argv[1], 'wb').write(b'\\xef\\xbb\\xbf')\" {fichier_sortie}\r\n"
+                   f"{ligne} >> {fichier_sortie} 2>&1\r\n")
+        self.dire("INFO", f"« {nom} » ({' '.join(planif)}) : {args[0]} → sortie dans {self.gardienne / sortie}")
+        if self.accord(f"Créer la tâche planifiée « {nom} » (script {cmd})", etape):
+            self.ecrire(cmd, contenu)
+            code, out = self.s.lancer(["schtasks", "/create", "/tn", nom, "/tr", f'"{cmd}"', *planif])
+            self.dire("FAIT" if code == 0 else "ÉCHEC", f"tâche « {nom} »" + ("" if code == 0 else " : " + out.strip()[-200:]))
+            return int(code == 0)
+        else:
+            self.refuse(refus or f"Lancer de temps en temps : python \"{script}\" {' '.join(args[1:])}".rstrip())
+        return 0
 
     def registre(self):
         """État des sections (REGISTRE.md), cité par le fichier commun : généré dès l'installation."""
@@ -619,8 +672,8 @@ class Installateur:
         if not self.s.windows():
             self.dire("INFO", "système autre que Windows : non pris en charge ; winget et tâches planifiées ignorés.")
         self.verifier_python()
-        if self.seulement == "taches":
-            self.planifier()
+        if self.seulement in ("taches", "mesure"):
+            (self.planifier if self.seulement == "taches" else self.planifier_mesure)()
             self.noter_config(taches_seules=True)
             print("\nÀ faire à la main :")
             for i, m in enumerate(self.manuel, 1):
@@ -635,6 +688,7 @@ class Installateur:
         self.regler_lecture()
         self.installer_context7()
         self.planifier()
+        self.planifier_mesure()
         self.registre()
         self.committer()
         self.manuel += [
@@ -665,6 +719,8 @@ class Installateur:
                                                                                 "remplace": str(cible)}]
         if self.taches_ok:
             marquer_etape(cfg, "evaluation", note="tâches planifiées en place")
+        if self.mesure_ok:
+            marquer_etape(cfg, "mesure", note="contrôle quotidien de l'outil de mesure en place")
         ecrire_config(self.config, cfg)
         self.dire("INFO", f"configuration de l'accueil mise à jour : {self.config}")
 
@@ -679,7 +735,9 @@ def main(argv=None, sys_=None):
     p.add_argument("--atelier", help="atelier de l'outil ia (facultatif), directement dans la racine")
     p.add_argument("--oui", action="store_true", help="accepte toutes les actions sans question")
     p.add_argument("--sans", action="append", default=[], choices=ETAPES_SANS, help="refuse cette action")
-    p.add_argument("--seulement", choices=["taches"], help="ne fait que les tâches planifiées")
+    p.add_argument("--seulement", choices=["taches", "mesure"],
+                   help="ne fait que les tâches planifiées (taches : évaluation des règles ; mesure : contrôle "
+                        "quotidien de l'outil de mesure)")
     p.add_argument("--garder-ancien", action="store_true",
                    help="anciennes règles gardées actives dans les dossiers de règles (rules)")
     p.add_argument("--home", default=str(Path.home()), help="dossier personnel (tests)")

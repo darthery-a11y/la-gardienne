@@ -6,4 +6,4 @@ Lire seulement ce fichier après un /clear ; `ETAT.md` seulement pour un point o
 ## Reste
 ## Attention
 ## Coût en cours
-(fourchette notée dès l'accord sur le plan ; avant chaque /clear, coût de la portion écoulée ajouté ici ; en fin de tâche, ligne complète dans `estimations.md`)
+(tâche notée dans `estimations.md` ; portion mesurée par `estimer.py --en-cours`, cumul dans `couts-en-cours.md`)

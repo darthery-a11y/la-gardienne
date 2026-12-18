@@ -61,6 +61,8 @@ EXCEPTIONS_CHEMINS = [
     # Squelette : fichiers cités qui n'existent qu'après coup ou ailleurs, pas des renvois cassés.
     "*anciennes-regles-*.md",  # anciennes règles gardées actives (dossiers rules), environnement déjà utilisé seulement
     "releve.txt", "controle.txt",  # sorties des tâches planifiées, écrites à leur premier passage
+    "*controle-mesurer.txt", "*verification-mesurer.md",  # contrôle quotidien de l'outil de mesure
+    "~/.claude/projects/",  # historiques de sessions : dossier de Claude Code, créé à sa première session
     "resume.md",      # résumé d'un passage des tests de comportement (tests-comportement/resultats/)
     "MEMORY.md",      # index de la mémoire d'une section, dans le dossier de Claude Code
     "~/.claude.json",  # approbations des imports : fichier de Claude Code, créé à son premier usage

@@ -292,6 +292,16 @@ def cas_parcours_neuf(T):
     verifie("évaluation : seules les tâches, étape marquée", code == 0
             and len([c for c in simu_i.commandes if c[:2] == ["schtasks", "/create"]]) == 3
             and cfg_de(home)["etapes"]["evaluation"]["statut"] == "fait", out)
+    code, out = lancer(modele, home, Simu(), "etat")
+    verifie("etat : contrôle de l'outil de mesure proposé ensuite (--seulement mesure --essai)",
+            "--seulement mesure --essai" in out, out)
+    if not (modele / "verifier_mesurer.py").exists():  # dépôt de test réduit : outil factice
+        (modele / "verifier_mesurer.py").write_text("# factice\n", encoding="utf-8")
+    code, out, simu_i = installer_lance(modele, home, "--oui", "--seulement", "mesure")
+    verifie("mesure : seule la tâche quotidienne, étape marquée", code == 0
+            and [c[3] for c in simu_i.commandes if c[:2] == ["schtasks", "/create"]]
+            == ["La gardienne - controle mesurer"]
+            and cfg_de(home)["etapes"]["mesure"]["statut"] == "fait", out)
 
     coffre = Coffre()
     code, out = lancer(modele, home, Simu(coffre=coffre), "comptes")
