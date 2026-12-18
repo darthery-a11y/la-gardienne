@@ -168,7 +168,9 @@ def cas():
                 and sauv[0].read_text(encoding="utf-8") == "# mes anciennes règles\n", out)
         reglages = json.loads((home / ".claude/settings.json").read_text(encoding="utf-8"))
         verifie("complet : lecture autorisée, réglages gardés", reglages["model"] == "x"
-                and reglages["permissions"]["allow"] == ["Bash(ls)", "Read(~/.claude/regles-a-la-demande.md)"]
+                and reglages["permissions"]["allow"] == ["Bash(ls)", "Read(~/.claude/regles-a-la-demande.md)",
+                                                         "Read(//" + racine.as_posix()[0].lower() + racine.as_posix()[2:]
+                                                         + "/*/.claude/clearprob-local.md)"]
                 and list((g / "sauvegardes").rglob("settings.json")), out)
         verifie("complet : Context7 ajouté sans clé", installer.CONTEXT7 in simu.commandes
                 and not any("Authorization" in " ".join(c) for c in simu.commandes), out)
@@ -269,7 +271,9 @@ def cas():
         code, out = lancer(depot, racine, home, Simu())
         verifie("réglages illisibles : intacts", code == 0 and f.read_text(encoding="utf-8") == "{ cassé"
                 and "illisible" in out, out)
-        f.write_text(json.dumps({"permissions": {"allow": ["Read(~/.claude/*.md)"]}, "enabledPlugins":
+        # v2 : la règle de lecture des adaptations de /clearprob s'ajoute à celle des règles à la demande.
+        f.write_text(json.dumps({"permissions": {"allow": ["Read(~/.claude/*.md)", "Read(//**/.claude/clearprob-local.md)"],
+                                                 }, "enabledPlugins":
                                  {"context7@context7-marketplace": True}}), encoding="utf-8")
         avant = f.read_bytes()
         simu = Simu()
@@ -336,9 +340,171 @@ def cas():
                 out.getvalue().split("À faire à la main")[1], out.getvalue())
 
 
+def cas_v2():
+    """Ajouts de la v2 : accueil (configuration, --oui, --sans, --seulement, import temporaire des anciennes règles)."""
+    with tempfile.TemporaryDirectory() as tmp:
+        T = Path(tmp)
+
+        # 15. --oui : aucune question ; chemins lus dans la configuration ; <ATELIER> remplacé ; accueil/ intact ;
+        # étapes marquées dans la configuration.
+        t = T / "oui"
+        racine, depot, home = monter(t)
+        (depot / "accueil" / "modeles" / "gardienne").mkdir(parents=True)
+        (depot / "accueil" / "ACCUEIL.md").write_text("<RACINE> = racine\n", encoding="utf-8")
+        (depot / "outils").mkdir()
+        (depot / "outils" / "MODE.md").write_text("<ATELIER>/aiguilleur\n", encoding="utf-8")
+        cfgf = home / ".la-gardienne" / "installation.json"
+        cfgf.parent.mkdir()
+        cfgf.write_text(json.dumps({"mode": "neuf", "racine": str(racine), "gardienne": str(racine / "gardienne"),
+                                    "atelier": str(racine / "atelier")}), encoding="utf-8")
+        simu = Simu(oui=False)
+        args = ["--depot", str(depot), "--home", str(home), "--oui"]
+        out = io.StringIO()
+        with contextlib.redirect_stdout(out):
+            code = installer.main(args, simu)
+        out = out.getvalue()
+        cfg = json.loads(cfgf.read_text(encoding="utf-8"))
+        verifie("--oui : aucune question, configuration lue", code == 0 and not simu.questions
+                and "lus dans la configuration" in out and (racine / "CLAUDE.md").exists(), out)
+        verifie("<ATELIER> remplacé, accueil/ laissé générique",
+                (depot / "outils/MODE.md").read_text(encoding="utf-8") == f"{(racine / 'atelier').as_posix()}/aiguilleur\n"
+                and (depot / "accueil/ACCUEIL.md").read_text(encoding="utf-8") == "<RACINE> = racine\n", out)
+        verifie("modèles d'accueil : la gardienne est créée par accueil.py", not (racine / "gardienne" / "CLAUDE.md").exists()
+                and "accueil.py\" sections" in out, out)
+        verifie("étapes marquées : règles et évaluation", cfg["etapes"]["regles"]["statut"] == "fait"
+                and cfg["etapes"]["evaluation"]["statut"] == "fait", json.dumps(cfg))
+
+        # 16. --sans taches : tâches refusées ; puis --seulement taches : seules les tâches, étape marquée.
+        t = T / "sans"
+        racine, depot, home = monter(t)
+        cfgf = home / ".la-gardienne" / "installation.json"
+        cfgf.parent.mkdir()
+        cfgf.write_text(json.dumps({"racine": str(racine), "gardienne": str(racine / "gardienne")}), encoding="utf-8")
+        simu = Simu()
+        code, out = lancer(depot, racine, home, simu, "--oui", "--sans", "taches", "--sans", "context7")
+        cfg = json.loads(cfgf.read_text(encoding="utf-8"))
+        verifie("--sans : actions refusées et rappelées", code == 0
+                and not any(c[:2] == ["schtasks", "/create"] or c[:3] == ["claude", "mcp", "add"] for c in simu.commandes)
+                and "REFUS  Créer la tâche planifiée" in out and "evaluation" not in cfg["etapes"], out)
+        simu = Simu()
+        avant = instantane(home / ".claude")
+        code, out = lancer(depot, racine, home, simu, "--oui", "--seulement", "taches")
+        cfg = json.loads(cfgf.read_text(encoding="utf-8"))
+        verifie("--seulement taches : tâches seules", code == 0 and instantane(home / ".claude") == avant
+                and [c[3] for c in simu.commandes if c[:2] == ["schtasks", "/create"]] == list(TOUTES_TACHES)
+                and cfg["etapes"]["evaluation"]["statut"] == "fait" and "bilan tous les 15 jours" in out
+                and "Remplacer les chemins" not in out, out)
+
+        # 17. Environnement déjà utilisé : ancien global et ancien commun gardés actifs par import temporaire.
+        t = T / "ancien env"
+        racine, depot, home = monter(t)
+        (home / ".claude").mkdir()
+        (home / ".claude" / "CLAUDE.md").write_text("# mes règles\n- règle perso\n", encoding="utf-8")
+        racine.mkdir(exist_ok=True)
+        (racine / "CLAUDE.md").write_text("# commun perso\n", encoding="utf-8")
+        cfgf = home / ".la-gardienne" / "installation.json"
+        cfgf.parent.mkdir()
+        cfgf.write_text(json.dumps({"mode": "existant", "racine": str(racine),
+                                    "gardienne": str(racine / "gardienne")}), encoding="utf-8")
+        code, out = lancer(depot, racine, home, Simu(), "--oui")
+        g_txt = (home / ".claude" / "CLAUDE.md").read_text(encoding="utf-8")
+        c_txt = (racine / "CLAUDE.md").read_text(encoding="utf-8")
+        ancien_g = home / ".claude" / installer.NOM_ANCIEN
+        cfg = json.loads(cfgf.read_text(encoding="utf-8"))
+        verifie("ancien global : copié, importé, sauvegardé", code == 0
+                and ancien_g.read_text(encoding="utf-8") == "# mes règles\n- règle perso\n"
+                and g_txt.startswith("# global\n") and installer.MARQUE_IMPORT in g_txt
+                and g_txt.rstrip("\n").endswith(installer.ligne_import(ancien_g))
+                and installer.retirer_import(g_txt) == "# global\n"
+                and "dossier\\ " not in g_txt and "ancien\\ env" in g_txt
+                and len(list((racine / "gardienne" / "sauvegardes").rglob("CLAUDE.md"))) == 2, out)
+        verifie("ancien commun : importé ; configuration notée", installer.import_present(c_txt)
+                and (racine / installer.NOM_ANCIEN).read_text(encoding="utf-8") == "# commun perso\n"
+                and len(cfg["imports_temporaires"]) == 2, out)
+        avant = instantane(home), instantane(racine / "gardienne" / "sauvegardes")
+        simu = Simu(taches=TOUTES_TACHES, statut_git="")
+        code, out = lancer(depot, racine, home, simu, "--oui")
+        verifie("relance : import gardé, rien de refait", code == 0 and avant == (instantane(home),
+                instantane(racine / "gardienne" / "sauvegardes")) and "import temporaire des anciennes règles en place" in out, out)
+        # Source du global changée : nouveau texte, même import, ancien contenu inchangé.
+        (depot / "comportement-general" / "CLAUDE-global.md").write_text("# global v2\n", encoding="utf-8")
+        code, out = lancer(depot, racine, home, Simu(taches=TOUTES_TACHES), "--oui")
+        g2 = (home / ".claude" / "CLAUDE.md").read_text(encoding="utf-8")
+        verifie("source changée : import reporté", code == 0 and installer.retirer_import(g2) == "# global v2\n"
+                and g2.count(installer.MARQUE_IMPORT) == 1 and installer.ligne_import(ancien_g) in g2
+                and ancien_g.read_text(encoding="utf-8") == "# mes règles\n- règle perso\n", out)
+        # Mode neuf, ancien global présent, import refusé (--sans ancien) : remplacé, rappel dans la liste finale.
+        t = T / "ancienrefus"
+        racine, depot, home = monter(t)
+        (home / ".claude").mkdir()
+        (home / ".claude" / "CLAUDE.md").write_text("# vieux\n", encoding="utf-8")
+        code, out = lancer(depot, racine, home, Simu(), "--oui", "--garder-ancien", "--sans", "ancien")
+        verifie("import refusé : remplacé et rappelé", code == 0
+                and (home / ".claude" / "CLAUDE.md").read_text(encoding="utf-8") == "# global\n"
+                and not (home / ".claude" / installer.NOM_ANCIEN).exists()
+                and "Anciennes règles remplacées" in out.split("À faire à la main")[1], out)
+
+        # 18. Pas de terminal pour répondre : chaque question vaut refus, sans plantage.
+        import builtins
+        s = installer.Systeme()
+        vrai_input = builtins.input
+
+        def eof(*_):
+            raise EOFError
+        builtins.input = eof
+        try:
+            buf = io.StringIO()
+            with contextlib.redirect_stdout(buf):
+                r1, r2 = s.confirmer("Faire ?"), s.demander("Chemin", "D")
+        finally:
+            builtins.input = vrai_input
+        verifie("sans terminal : refus et valeur par défaut", r1 is False and r2 == "D" and "--oui" in buf.getvalue())
+
+        # 19. Fonctions d'import temporaire : retrait exact, ajout idempotent.
+        base = "# a\n- r\n"
+        avec = installer.ajouter_import(base, Path("C:/x y/CLAUDE-avant-gardienne.md"))
+        verifie("import temporaire : ajout puis retrait à l'identique", installer.retirer_import(avec) == base
+                and installer.ajouter_import(avec, Path("C:/x y/CLAUDE-avant-gardienne.md")) == avec
+                and "x\\ y" in avec and installer.retirer_import(base) == base)
+        h = T / "h"
+        inst = installer.Installateur(T, h / "Claude Code", h / "Claude Code" / "gardienne", h, True, Simu())
+        inst2 = installer.Installateur(T, Path("D:/Travail/IA"), Path("D:/Travail/IA/gardienne"), h, True, Simu())
+        verifie("motif de lecture des adaptations de /clearprob (~/ ou //lecteur)",
+                inst.motif_clearprob() == "~/Claude Code/*/.claude/clearprob-local.md"
+                and inst2.motif_clearprob() == "//d/Travail/IA/*/.claude/clearprob-local.md",
+                inst.motif_clearprob() + " " + inst2.motif_clearprob())
+
+
+def cas_corrections():
+    """Constats de la revue : --sans respecté en essai, liste « À faire » sans doublon, registre généré et commité."""
+    with tempfile.TemporaryDirectory() as tmp:
+        T = Path(tmp)
+        racine, depot, home = monter(T / "a")
+        code, out = lancer(depot, racine, home, Simu(), "--essai", "--sans", "taches")
+        verifie("essai --sans taches : tâches montrées refusées, jamais proposées", code == 0
+                and "REFUS  Créer la tâche planifiée" in out and "ESSAI  Créer la tâche planifiée" not in out, out)
+        code, out = lancer(depot, racine, home, Simu(oui=False), "--oui", "--sans", "taches", "--sans", "commit")
+        fin = out.split("À faire à la main")[1]
+        verifie("tâches refusées : rappel du relevé une seule fois", code == 0
+                and fin.count("releve_observations.py") == 1, fin)
+        (depot / "generer_registre.py").write_text("# faux\n", encoding="utf-8")
+        (depot / "REGISTRE.md").write_text("# registre\n", encoding="utf-8")
+        simu = Simu(statut_git="?? REGISTRE.md\n")
+        code, out = lancer(depot, racine, home, simu, "--oui", "--sans", "taches")
+        gen = [c for c in simu.commandes if len(c) > 1 and str(c[1]).endswith("generer_registre.py")]
+        verifie("registre : generer_registre.py lancé, REGISTRE.md ajouté puis commit", code == 0 and gen
+                and ["git", "-C", str(depot), "add", "--", "REGISTRE.md"] in simu.commandes
+                and any("commit" in c for c in simu.commandes), out)
+        code, out = lancer(depot, racine, home, Simu(), "--essai", "--sans", "registre")
+        verifie("--sans registre : refus montré", "REFUS  Générer l'état des sections" in out, out)
+
+
 if __name__ == "__main__":
     if hasattr(sys.stdout, "reconfigure"):
         sys.stdout.reconfigure(encoding="utf-8", errors="replace")
     cas()
+    cas_v2()
+    cas_corrections()
     print(f"Total : {sum(resultats)}/{len(resultats)} réussis")
+    print("OK" if all(resultats) else "ÉCHECS")
     sys.exit(0 if all(resultats) else 1)

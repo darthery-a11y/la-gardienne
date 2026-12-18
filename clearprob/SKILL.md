@@ -1,16 +1,15 @@
 ---
 name: clearprob
-description: Bilan CLEARprob — extrait de la discussion les compétences de résolution de problème réutilisables et les range après accord.
-disable-model-invocation: true
+description: Bilan CLEARprob — extrait de la discussion les compétences de résolution de problème réutilisables et les range après accord. Lancé par l'utilisateur (/clearprob), ou par Claude seulement lors du contrôle de fin de projet (« fini ? ») ; les règles retenues restent le choix de l'utilisateur.
 ---
 
 # CLEARprob
 
-Skill utilisateur v1.0, tenu par la gardienne (source : `<GARDIENNE>/modele/clearprob/SKILL.md`, recopiée à l'identique ici). Lancé par `/clearprob`. Rien n'est écrit sans accord explicite. Coût visé : < 3k tokens.
+Skill utilisateur v1.0, tenu par la gardienne (source : `<GARDIENNE>/modele/clearprob/SKILL.md`, recopiée à l'identique ici). Lancé par `/clearprob`, ou par Claude seulement lors du contrôle de fin de projet (règle générale sur la fin de projet). Rien n'est écrit sans accord explicite. Coût visé : < 3k tokens.
 
 ## 0. Adaptation à la section
-- Lire `.claude/clearprob-local.md` du dossier de travail s'il existe : événements propres à la section (C), emplacements réels (A), 2 ou 3 exemples de règles. Absent → étapes génériques seules.
-- Ajustement utile à la section (événement, emplacement, exemple) → le proposer en une ligne ; après accord, l'écrire dans `.claude/clearprob-local.md` (le créer s'il manque).
+- Lire `.claude/clearprob-local.md` du dossier de travail ; absent → celui du premier dossier parent qui en a un, sans remonter au-dessus du dossier de la section (`<RACINE>/<section>/`) : événements propres à la section (C), emplacements réels (A), 2 ou 3 exemples de règles. Aucun → étapes génériques seules. Chaque fichier se lit directement par son chemin (Read), sans lister ni chercher dans le dossier : hors du dossier de travail, seule cette lecture est autorisée.
+- Ajustement utile à la section (événement, emplacement, exemple) → le proposer en une ligne ; après accord, l'écrire dans le fichier lu (aucun → `.claude/clearprob-local.md` du dossier de travail, le créer) ; fichier d'un dossier parent et session lancée par une autre → le transmettre à la session mère, comme pour les règles (partie A).
 - Ajustement utile à toutes les sections → message à la gardienne, au lieu de le garder ici.
 - Ne jamais toucher aux étapes C-L-É-A-R ni aux critères d'évaluation.
 
@@ -37,7 +36,7 @@ Pour chaque événement : cause racine (pas le symptôme), puis une règle **act
 
 ## A — Arbitrer (emplacement et doublons)
 Lire d'abord : `CLAUDE.local.md` (partie `## CLEARprob`), `MEMORY.md` du projet, skills concernés.
-- **Examens** des règles de `## CLEARprob` (âge = date de sa preuve ; dernier examen = `ex. N j`). Palier atteint et pas encore fait → une ligne par règle, désignée par son contenu (l'identifiant reste dans le fichier) : 15 j, appliquée et comprise ? 30 j, confirmée par un cas revenu ou une observation (`grep "section · L-nn"` dans `<GARDIENNE>/modele/observations.md`) ? 60 j sans confirmation → proposer le retrait. Après réponse, ajouter `; ex. N j` dans la preuve. Règle sans date ou sans `[L-nn]` → les ajouter (date inconnue : date du jour).
+- **Examens** des règles de `## CLEARprob` (âge = date de sa preuve ; dernier examen = `ex. N j`). Palier atteint et pas encore fait → une ligne par règle, désignée par son contenu (l'identifiant reste dans le fichier) : 15 j, appliquée et comprise ? 30 j, confirmée par un cas revenu ou une observation (`grep "section · L-nn"` dans `<GARDIENNE>/modele/observations.md`) ? 60 j sans confirmation : la situation s'est-elle représentée ? Non → proposer de déplacer la règle dans la mémoire du projet, au lieu de la retirer. Après réponse, ajouter `; ex. N j` dans la preuve. Règle sans date ou sans `[L-nn]` → les ajouter (date inconnue : date du jour).
 | Portée | Emplacement |
 |---|---|
 | Vaut pour tout problème de la section | `CLAUDE.local.md`, partie `## CLEARprob` (la créer à la première règle ; 12 lignes max) |

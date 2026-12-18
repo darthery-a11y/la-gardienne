@@ -1,0 +1,56 @@
+# Comptes des IA gratuites utilisés par l'outil ia. Lu par accueil.py (comptes, cle, tester) et par Claude
+# (ACCUEIL.md, partie Comptes). Aucune clé ici : les clés vont dans le coffre d'identifiants du système
+# (service « ia-gratuites », noms fixes, partagés avec l'outil ia).
+# Pages d'inscription et menus : décrits d'après leur état connu, ils changent souvent. Guider une étape à la
+# fois et demander à l'utilisateur ce qu'il voit. Coût : hypothèse à vérifier sur la page d'inscription.
+
+[[service]]
+cle = "gemini"
+nom = "Google AI Studio (clé Gemini)"
+noms_coffre = ["gemini"]
+sert_a = "modèles de texte de Google, lecture d'images et de vidéos, voix de synthèse ; service principal de l'outil ia"
+cout = "gratuit avec des quotas par minute et par jour ; sans carte bancaire (hypothèse à vérifier sur la page d'inscription)"
+compte_requis = "un compte Google"
+adresse = "https://aistudio.google.com/apikey"
+etapes = [
+  "Ouvrir l'adresse dans le navigateur et se connecter avec un compte Google (en créer un si besoin).",
+  "Accepter les conditions d'utilisation si elles s'affichent.",
+  "Cliquer sur le bouton de création de clé (« Create API key » ou « Créer une clé API ») ; choisir ou créer un projet si la page le demande.",
+  "Copier la clé affichée, sans la coller dans la discussion.",
+  "Dans une fenêtre PowerShell, lancer la commande de saisie donnée par Claude (accueil.py cle gemini) et coller la clé : rien ne s'affiche, c'est normal.",
+]
+test = "liste des modèles disponibles (aucun appel facturé ni compté sur un quota de génération)"
+
+[[service]]
+cle = "groq"
+nom = "Groq"
+noms_coffre = ["groq"]
+sert_a = "modèles de texte rapides et transcription de la voix (Whisper) ; données publiques seulement (classe A)"
+cout = "offre gratuite avec quotas ; sans carte bancaire (hypothèse à vérifier sur la page d'inscription)"
+compte_requis = "une adresse email, ou un compte Google ou GitHub"
+adresse = "https://console.groq.com/keys"
+etapes = [
+  "Ouvrir l'adresse et créer un compte (email, Google ou GitHub), puis se connecter.",
+  "Dans la page des clés (« API Keys »), cliquer sur « Create API Key » et donner un nom libre, par exemple « ia ».",
+  "Copier la clé affichée : elle ne sera plus montrée ensuite. Ne pas la coller dans la discussion.",
+  "Dans une fenêtre PowerShell, lancer la commande de saisie donnée par Claude (accueil.py cle groq) et coller la clé.",
+]
+test = "liste des modèles disponibles (aucun appel de génération)"
+
+[[service]]
+cle = "cloudflare"
+nom = "Cloudflare Workers AI"
+noms_coffre = ["cloudflare-compte", "cloudflare-jeton"]
+sert_a = "création d'images, transcription de secours, modèles de texte de secours"
+cout = "offre gratuite avec un quota quotidien d'unités ; sans carte bancaire (hypothèse à vérifier sur la page d'inscription)"
+compte_requis = "une adresse email"
+adresse = "https://dash.cloudflare.com/sign-up"
+etapes = [
+  "Ouvrir l'adresse, créer un compte avec une adresse email, puis confirmer l'adresse par le lien reçu.",
+  "Se connecter au tableau de bord. Trouver l'identifiant du compte (« Account ID ») : il s'affiche dans la page d'accueil du compte ou dans la page Workers AI, souvent avec un bouton pour le copier.",
+  "Dans une fenêtre PowerShell, lancer accueil.py cle cloudflare-compte et coller l'identifiant du compte.",
+  "Ouvrir la page des jetons (profil, « API Tokens »), cliquer sur « Create Token » et choisir le modèle « Workers AI » (lecture et modification de Workers AI), puis créer le jeton.",
+  "Copier le jeton affiché : il ne sera plus montré ensuite. Ne pas le coller dans la discussion.",
+  "Dans PowerShell, lancer accueil.py cle cloudflare-jeton et coller le jeton. Noter sa date de fin s'il en a une : il faudra le renouveler.",
+]
+test = "recherche d'un modèle dans le catalogue Workers AI du compte (vérifie l'identifiant et le jeton, sans génération)"

@@ -54,14 +54,24 @@ for i, r in enumerate([1.58, 300_000 / 550_000, 1.1], start=1):
     attendu = (attendu * i + r) / (i + 1)
 verifie("calcul : moyenne pondérée dans l'ordre", abs(k - attendu) < 1e-9 and n == 4)
 verifie("calcul : en-tête ignoré, exclue et incomprise à part", len(ret) == 3 and len(exc) == 1 and len(inc) == 1)
-k, n, ret, exc, inc = rk.recalculer(ENTETE + [L1, "15/01/2001 · section-a · ancienne ligne · exclue : antérieure au format"], 1.5, 1)
-verifie("calcul : exclue au format incomplet mise à part, sans r", len(exc) == 1 and exc[0]["r"] is None and not inc and n == 2)
+ANCIENNE = "09/01/2001 · section-a · ancienne ligne sans le format · 0,5 · exclue : antérieure au format"
+k, n, ret, exc, inc = rk.recalculer(ENTETE + [ANCIENNE, L1], 1.5, 1)
+verifie("calcul : ligne exclue au format incomplet mise à part, pas incomprise",
+        len(exc) == 1 and exc[0]["r"] is None and not inc and abs(k - 1.54) < 1e-9)
 k, n, *_ = rk.recalculer(ENTETE + [L1], 1.5, 0)
 verifie("calcul : --n0 0, k = r de la seule ligne", abs(k - 1.58) < 1e-9 and n == 1)
 k, n, ret, *_ = rk.recalculer(ENTETE, 1.5, 1)
 verifie("calcul : aucune ligne, k inchangé", k == 1.5 and not ret)
 m = rk.moyennes(rk.recalculer([L1, L2, L3])[2], "modele")
 verifie("moyennes par modèle", set(m) == {"modele-x", "modele-y"} and m["modele-x"][1] == 2)
+
+PROVISOIRE = ("15/01/2001 · section-a · modele-x · tests · jeu cible · 10 / à compléter · 5 / à compléter · "
+              "60 000 / à compléter · 300 000 – 660 000 · à compléter · r à compléter")
+att = []
+k, n, ret, exc, inc = rk.recalculer(ENTETE + [L1, PROVISOIRE], 1.5, 1, att)
+verifie("calcul : ligne provisoire mise à part, ni retenue ni incomprise",
+        len(att) == 1 and len(ret) == 1 and not inc and abs(k - 1.54) < 1e-9)
+TESTS = [f"0{i}/02/2001 · s · modele-x · tests · t{i} · 1 / 1 · 1 / 1 · 1 / 1 · 1 – 10 · 20 · r = 2" for i in range(1, 6)]
 
 # script complet
 with tempfile.TemporaryDirectory() as t:
@@ -82,6 +92,16 @@ with tempfile.TemporaryDirectory() as t:
     avant = f.read_text(encoding="utf-8")
     subprocess.run([sys.executable, str(ICI / "recalcul_k.py"), "--fichier", str(f)], capture_output=True)
     verifie("script : n'écrit rien dans le fichier", f.read_text(encoding="utf-8") == avant)
+    f.write_text("\n".join(ENTETE + [L1, PROVISOIRE]) + "\n", encoding="utf-8")
+    p = subprocess.run([sys.executable, str(ICI / "recalcul_k.py"), "--fichier", str(f)],
+                       capture_output=True, text=True, encoding="utf-8")
+    verifie("script : réel absent signalé, code 1", p.returncode == 1 and "réel absent" in p.stdout)
+    f.write_text("\n".join(ENTETE + [L1] + TESTS) + "\n", encoding="utf-8")
+    p = subprocess.run([sys.executable, str(ICI / "recalcul_k.py"), "--fichier", str(f)],
+                       capture_output=True, text=True, encoding="utf-8")
+    verifie("script : k par type affiché dès 5 mesures, pas en dessous",
+            "k par type" in p.stdout and "tests 2,00" in p.stdout.split("k par type")[1]
+            and "lecture" not in p.stdout.split("k par type")[1])
 
 print(f"Total : {reussis}/{total} réussis")
 sys.exit(0 if reussis == total else 1)

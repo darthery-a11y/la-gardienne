@@ -5,6 +5,8 @@ Cadre du système tenu par la gardienne. Procédures en vigueur : `PROTOCOLE.md`
 - **Section** : un dossier de travail sous `<RACINE>` (par exemple `<RACINE>/section-a/`), où s'ouvrent les sessions Claude Code d'un même domaine. Un **bot** est un sous-dossier d'une section doté de son propre `CLAUDE.md` ou `CLAUDE.local.md`.
 - **Gardienne** : la section `<RACINE>/gardienne/` (`<GARDIENNE>`), seule à écrire les règles partagées. Ses sources sont dans `<GARDIENNE>/modele/` (ce dépôt).
 - **Module** : un ensemble de règles ou un skill tenu par la gardienne, avec sa fiche `MODULE.md`, son `DEPLOIEMENT.md` et son `suivi.md`.
+- **Atelier** : section facultative `<ATELIER>` (sous-dossier direct de `<RACINE>`), où se construisent les outils partagés ; créée par l'accueil seulement si l'utilisateur veut l'outil `ia`.
+- **Configuration de l'installation** : `~/.la-gardienne/installation.json`, hors dépôt (clés `racine`, `gardienne`, `atelier`, état des étapes de l'accueil, `ia_debut`, imports temporaires) ; lue par l'accueil, l'installateur, le relevé, l'inventaire et l'outil `ia` ; la variable `LA_GARDIENNE_CONFIG` désigne un autre fichier.
 
 ## Principe
 Aucune copie chez les sections : elles **chargent** la source tenue par la gardienne, au lieu de la recevoir. Une seule source par règle ; une modification s'applique partout au prochain démarrage de session ou au prochain `/clear`.
@@ -47,10 +49,23 @@ Une modification de la source s'applique partout. Les protections :
 - **Texte validé par l'utilisateur** avant chaque version.
 - **Git** sur `modele/` : un `git revert`, puis `publier_module.py`, annule la version partout.
 - Une session déjà ouverte garde l'ancienne version jusqu'à son prochain démarrage ou son prochain `/clear`.
+- **Point de retour** (`sauvegardes/restaurer.py`) avant toute intégration ou réorganisation qui touche plusieurs sections : marqueur git de `modele/` et copie des fichiers hors git concernés.
+
+### Sessions et dossiers
+- Un dossier, un rôle : deux sessions dans un même dossier confondent leurs rôles après un `/clear`. `controle.py --toutes` signale une session hors de son dossier et deux sessions actives dans un même dossier.
+
+### Outils partagés
+Un outil qui sert plusieurs sections est construit dans un atelier, puis géré par la gardienne ; son usage est réglé par un bloc. Retirer le bloc l'arrête pour toutes les sections ; l'atelier peut le couper d'urgence de façon réversible. Détail : `PROTOCOLE.md`, « Outils partagés ». `controle.py` vérifie que chaque chemin absolu cité dans un bloc existe.
+Exemple livré : l'outil `ia` (IA gratuites en ligne), version générique dans `outils/ia/`, installé par l'accueil dans `<ATELIER>/aiguilleur/`, réglé par `blocs/ia.md` ; livré fermé (plafond par section éteint, classe B fermée), ouvert ensuite par l'utilisateur avec la gardienne.
+
+### Installation et environnement déjà utilisé
+- Premier démarrage : une session ouverte dans le dossier du dépôt téléchargé suit `accueil/ACCUEIL.md` ; `accueil/accueil.py` fait les gestes répétables (chemins, copie du dépôt dans `<GARDIENNE>/modele/`, sections depuis `accueil/modeles/`, identifiants de session, clés, outil `ia`), toujours en mode essai d'abord ; `installer.py` installe les règles. L'utilisateur crée lui-même chaque session.
+- Environnement déjà utilisé : point de retour, puis anciennes règles gardées actives par une ligne d'import temporaire marquée, jusqu'à la fin de la régularisation (`accueil/REGULARISATION.md`, inventaire par `accueil/inventaire.py`). Une publication du global ou du commun efface cette ligne ; `accueil.py etat`, lancé au démarrage de la gardienne, signale l'import manquant et donne la commande qui le remet.
 
 ## Surveillance d'utilité des règles
 - Toute règle d'un module (global, commun, bloc) qui a nettement servi ou gêné, ou que l'utilisateur corrige, fait ajouter une ligne en fin de `observations.md` : date · section · identifiant · effet.
-- `releve_observations.py` compte les observations par identifiant, liste les identifiants inconnus, les lignes mal formées, les gênes, les règles non respectées, les règles jamais citées depuis N jours et les règles `/clearprob` dues à leur examen (15, 30, 60 jours).
+- `releve_observations.py` compte les observations par identifiant, liste les identifiants inconnus, les lignes mal formées, les gênes, les règles non respectées, les règles jamais citées depuis N jours et les règles `/clearprob` dues à leur examen (15, 30, 60 jours ; à 60 jours sans confirmation, une règle dont la situation ne s'est pas représentée passe dans la mémoire du projet). Si l'outil `ia` est installé, il ajoute ses chiffres d'usage et les seuils d'utilité de ses tâches à l'essai ; sinon cette partie est sautée.
+- Une règle locale observée se note « date · section · section[/bot] · L-nn · effet » dans le même fichier.
 - Relevé par la gardienne à chaque version et au moins tous les 15 jours (tâche planifiée conseillée : le 1er et le 16 du mois).
 
 ## Comparaison avec une diffusion par copie

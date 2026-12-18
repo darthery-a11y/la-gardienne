@@ -14,9 +14,16 @@ et de leurs bots (dossier parent de la gardienne). Affiche :
   - les règles CLEARprob dues à l'examen de 15, 30 ou 60 jours. Format d'une règle CLEARprob :
     « - règle (JJ/MM/AAAA, incident ; ex. 30 j) [L-nn] » ; la première date de la ligne est sa date,
     « ex. N j » le dernier examen fait. Règle sans date ou sans [L-nn] : signalée à compléter.
+  - une partie « Outil ia » : chiffres d'usage de `ia bilan --depuis Nj`, N = jours depuis la mise en service (clé `ia_debut` de la configuration, sinon 30 j), pour juger les seuils sur le cumul (lignes chiffrées seules, jamais de texte
+    de requête ou de réponse) et seuils d'utilité de `contredire` et `lire-page` (60 % d'usages notés utiles après
+    20 usages notés, plus un échantillon jugé par l'utilisateur ; butoir : 90 jours après la mise en service). `ia` absent, en échec ou plus
+    de 60 s : une ligne « bilan indisponible (raison) », sans faire échouer le relevé. Options --ia (autre lanceur) et --ia-debut JJ/MM/AAAA (date de mise en service) : tests.
+Configuration : ~/.la-gardienne/installation.json (variable LA_GARDIENNE_CONFIG pour un autre fichier) ;
+clés « atelier » (lanceur : <atelier>/aiguilleur/ia.cmd ; clé absente : partie ia sautée) et « ia_debut »
+(JJ/MM/AAAA).
 Ne modifie rien. Code de sortie : 0. Tests : python test_releve.py
 """
-import re, sys, argparse
+import re, sys, argparse, subprocess, json, os
 from datetime import datetime, timedelta
 from pathlib import Path
 
@@ -28,6 +35,125 @@ DATE_RE = re.compile(r"\b(\d{2}/\d{2}/\d{4})\b")
 LID_RE = re.compile(r"\[(L-\d{2})\]")
 EX_RE = re.compile(r"ex\. (15|30|60) j")
 PALIERS = (60, 30, 15)
+# Lanceur de l'outil ia et date de sa mise en service : configuration de l'installation, jamais en dur.
+def _config():
+    f = Path(os.environ.get("LA_GARDIENNE_CONFIG") or Path.home() / ".la-gardienne" / "installation.json")
+    try:
+        return json.loads(f.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return {}
+
+
+CONFIG = _config()
+# Outil ia absent de l'installation (pas de clé « atelier ») : IA = None, partie ia sautée.
+IA = Path(CONFIG["atelier"]) / "aiguilleur" / "ia.cmd" if CONFIG.get("atelier") else None
+IA_DELAI = 60
+TACHES_SEUIL = ("contredire", "lire-page")
+SEUIL_USAGES, SEUIL_TAUX = 20, 60
+
+
+def _date(texte):
+    try:
+        return datetime.strptime(texte, "%d/%m/%Y")
+    except (TypeError, ValueError):
+        return None
+
+
+# mise en service de `ia` : les seuils se jugent sur le cumul depuis cette date (absente : 30 derniers jours)
+IA_DEBUT = _date(CONFIG.get("ia_debut"))
+
+
+def jours_ia(aujourdhui=None, debut=None):
+    if debut is None:
+        return 30
+    return max(1, ((aujourdhui or datetime.now()) - debut).days + 1)
+# Lignes gardées de `ia bilan` : titres connus, ou ligne de tableau « nom | nombres… ». Tout le reste est écarté,
+# pour qu'aucun texte de requête ou de réponse n'entre dans le rapport si le format de `bilan` change.
+IA_TITRES = ("Bilan sur ", "Par tâche :", "Par modèle :", "Échecs :", "Raisons quand aucun service ne répond :")
+IA_LIGNE_TABLE = re.compile(r"^[\w.\-]+( \| [^|]*\d[^|]*)+$")
+
+
+def lancer_ia(ia=IA, delai=IA_DELAI, jours=15):
+    """→ (sortie, None) ou (None, raison). Délai dépassé : l'arbre de processus est arrêté (taskkill /T)."""
+    if not Path(ia).exists():
+        return None, f"lanceur absent : {ia}"
+    try:
+        p = subprocess.Popen([str(ia), "bilan", "--depuis", f"{jours}j"], stdout=subprocess.PIPE, stderr=subprocess.PIPE,
+                             stdin=subprocess.DEVNULL, encoding="utf-8", errors="replace")
+    except OSError as e:
+        return None, f"lancement impossible : {e.__class__.__name__}"
+    try:
+        out, _ = p.communicate(timeout=delai)
+    except subprocess.TimeoutExpired:
+        subprocess.run(["taskkill", "/T", "/F", "/PID", str(p.pid)], capture_output=True)
+        p.communicate()
+        return None, f"délai de {delai} s dépassé"
+    if p.returncode != 0:
+        return None, f"code de sortie {p.returncode}"
+    return out, None
+
+
+def filtrer_bilan(sortie):
+    """→ (lignes gardées, nombre de lignes écartées)."""
+    gardees, ecartees = [], 0
+    for ligne in sortie.splitlines():
+        s = ligne.strip()
+        if not s:
+            continue
+        if s.startswith(IA_TITRES) or IA_LIGNE_TABLE.match(s):
+            gardees.append(ligne.rstrip())
+        else:
+            ecartees += 1
+    return gardees, ecartees
+
+
+def seuils(lignes):
+    """→ {tâche: (appels, utiles, notés)} lus dans la partie « Par tâche » du bilan."""
+    out, dedans = {}, False
+    for ligne in lignes:
+        s = ligne.strip()
+        if s.startswith(IA_TITRES):
+            dedans = s.startswith("Par tâche :")
+            continue
+        champs = [c.strip() for c in s.split("|")]
+        if dedans and len(champs) >= 6 and champs[0] in TACHES_SEUIL:
+            m = re.fullmatch(r"(\d+) / (\d+)", champs[5])
+            if champs[1].isdigit() and m:
+                out[champs[0]] = (int(champs[1]), int(m.group(1)), int(m.group(2)))
+    return out
+
+
+def verdict(utiles, notes):
+    if notes < SEUIL_USAGES:
+        return f"pas encore {SEUIL_USAGES} usages"
+    return "seuil atteint" if utiles * 100 >= SEUIL_TAUX * notes else "sous le seuil"
+
+
+def partie_ia(ia=IA, delai=IA_DELAI, debut=None):
+    """→ lignes de la partie « Outil ia » du rapport."""
+    if ia is None:
+        return ["Outil ia : non installé (pas de clé « atelier » dans la configuration) : partie sautée"]
+    jours = jours_ia(debut=debut)
+    depuis = f"cumul depuis le {debut:%d/%m/%Y}" if debut else "30 derniers jours, mise en service non configurée"
+    butoir = f"{debut + timedelta(days=90):%d/%m/%Y}" if debut else "90 jours après la mise en service"
+    sortie, raison = lancer_ia(ia, delai, jours)
+    if sortie is None:
+        return [f"Outil ia : bilan indisponible ({raison})"]
+    gardees, ecartees = filtrer_bilan(sortie)
+    out = [f"Outil ia (ia bilan --depuis {jours}j, {depuis}, chiffres d'usage seuls) :"] + ["  " + g for g in gardees]
+    if ecartees:
+        out.append(f"  ({ecartees} ligne(s) du bilan écartée(s) : pas des chiffres d'usage)")
+    out.append(f"Seuils d'utilité ({SEUIL_TAUX} % d'usages notés utiles après {SEUIL_USAGES} usages notés, plus un "
+               f"échantillon jugé par l'utilisateur ; butoir {butoir} ; {depuis}) :")
+    lus = seuils(gardees)
+    for t in TACHES_SEUIL:
+        if t not in lus:
+            out.append(f"  - {t} : absente du bilan (aucun usage sur la période) → pas encore {SEUIL_USAGES} usages")
+            continue
+        appels, utiles, notes = lus[t]
+        taux = f"{round(utiles * 100 / notes)} % utiles" if notes else "taux non disponible"
+        out.append(f"  - {t} : {appels} appels, {notes} notés, {utiles} utiles ({taux}) → {verdict(utiles, notes)}")
+    return out
 
 
 def identifiants(sources):
@@ -137,6 +263,8 @@ def main():
     p.add_argument("--jamais", action="store_true", help="lister les règles jamais citées (par défaut : leur nombre seul)")
     p.add_argument("--date", help="date du relevé JJ/MM/AAAA (défaut : aujourd'hui)")
     p.add_argument("--modele", help="dossier modele (tests)")
+    p.add_argument("--ia", default=str(IA) if IA else None, help="lanceur de l'outil ia (tests)")
+    p.add_argument("--ia-debut", help="date de mise en service de l'outil ia, JJ/MM/AAAA (tests)")
     a = p.parse_args()
     auj = datetime.strptime(a.date, "%d/%m/%Y") if a.date else datetime.now()
     modele = Path(a.modele) if a.modele else MODELE
@@ -160,6 +288,12 @@ def main():
     print(f"Règles CLEARprob à compléter ({len(incompletes)}) :")
     for s, debut, manque in incompletes:
         print(f"  - {s} · manque {manque} · {debut}")
+    try:
+        lignes_ia = partie_ia(Path(a.ia) if a.ia else None, debut=_date(a.ia_debut) or IA_DEBUT)
+    except Exception as e:  # le relevé ne doit jamais échouer à cause de l'outil ia
+        lignes_ia = [f"Outil ia : bilan indisponible (erreur {e.__class__.__name__})"]
+    for l in lignes_ia:
+        print(l)
 
 
 if __name__ == "__main__":

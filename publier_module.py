@@ -1,8 +1,11 @@
 """Publie un module après modification de sa source (étapes mécaniques du protocole).
 
 Usage : python publier_module.py <global|commun|clearprob> -m "raison du changement" [--version v2.4]
-                                 [--dry-run] [--sans-commit] [--sans-controle] [--modele DIR] [--home DIR] [--racine DIR]
+                                 [--dry-run] [--sans-commit] [--sans-controle] [--depasser-budget]
+                                 [--modele DIR] [--home DIR] [--racine DIR]
 Étapes, dans l'ordre (arrêt au premier échec) :
+ 0. budget (global seulement) : mots de la source chargée en permanence (blancs et espaces insécables) ; au-delà du
+    plafond de BUDGETS, refus avant toute écriture, sauf --depasser-budget (décision de l'utilisateur) ;
  1. --version : écrit la version dans l'en-tête de la source (global : « Module comportement-general vX » ;
     clearprob : « Skill utilisateur vX ») et dans la ligne « - Version : » de MODULE.md (version et première
     date remplacées, date du jour) ;
@@ -37,12 +40,37 @@ MODULES = {
 # module -> (source dont l'en-tête porte la version, texte qui précède le numéro)
 EN_TETES = {"global": ("CLAUDE-global.md", "Module comportement-general "),
             "clearprob": ("SKILL.md", "Skill utilisateur ")}
+# module -> (source chargée en permanence, plafond en mots) ; plafond = nombre de mots du global d'origine, à relever seulement sur décision de l'utilisateur
+BUDGETS = {"global": ("CLAUDE-global.md", 1549)}
 VERSION = re.compile(r"v\d+(?:\.\d+)*")
 DATE = re.compile(r"\d{2}/\d{2}/\d{4}")
 
 
 def etape(msg):
     print(f"- {msg}")
+
+
+def compte_mots(texte):
+    """Suites de caractères séparées par des blancs, espaces insécables compris (« mot » = 3 ; `wc -w` en compte moins)."""
+    return len(texte.split())
+
+
+def controle_budget(dossier, module, depasser):
+    """Mesure la source chargée en permanence ; au-delà du plafond, refus sauf --depasser-budget."""
+    if module not in BUDGETS:
+        return True
+    fichier, plafond = BUDGETS[module]
+    mots = compte_mots((dossier / fichier).read_text(encoding="utf-8"))
+    etape(f"budget : {fichier} = {mots} mots (plafond {plafond})")
+    if mots <= plafond:
+        return True
+    if depasser:
+        print(f"ATTENTION : budget dépassé de {mots - plafond} mots, accepté par --depasser-budget ; "
+              "relever le plafond dans BUDGETS si ce dépassement est voulu.")
+        return True
+    print(f"ÉCHEC : budget dépassé de {mots - plafond} mots ({mots} > {plafond}) ; rien n'est copié. "
+          "Raccourcir la source, ou relancer avec --depasser-budget sur décision de l'utilisateur.")
+    return False
 
 
 def maj_version(dossier, module, version, dry):
@@ -88,6 +116,7 @@ def main(argv=None):
     p.add_argument("--dry-run", action="store_true")
     p.add_argument("--sans-commit", action="store_true")
     p.add_argument("--sans-controle", action="store_true")
+    p.add_argument("--depasser-budget", action="store_true")
     p.add_argument("--modele", type=pathlib.Path, default=MODELE)
     p.add_argument("--home", type=pathlib.Path, default=HOME)
     p.add_argument("--racine", type=pathlib.Path, default=RACINE)
@@ -101,6 +130,8 @@ def main(argv=None):
     bases = {"home": a.home, "racine": a.racine}
     print(f"Publication de {a.module}{' (simulation)' if a.dry_run else ''}")
 
+    if not controle_budget(dossier, a.module, a.depasser_budget):
+        return 1
     if a.version and not maj_version(dossier, a.module, a.version, a.dry_run):
         return 1
 

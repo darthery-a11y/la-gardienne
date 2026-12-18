@@ -88,5 +88,31 @@ with tempfile.TemporaryDirectory() as d:
     code, out = lance(t, "global", "--version", "v2.6")
     verifie("en-tête sans version : échec avant toute copie", code == 1 and "introuvable" in out)
 
+verifie("budget : mots séparés par des blancs", pm.compte_mots("Vérifier avant d'affirmer ;\n- règle [G-25]\n") == 7)
+verifie("budget : espace insécable compté comme blanc", pm.compte_mots("dit «\u00a0mot\u00a0»") == 4)
+verifie("budget : plafond réel fixé (non nul)", pm.BUDGETS["global"][1] > 0)
+plafond_reel = pm.BUDGETS["global"]
+with tempfile.TemporaryDirectory() as d:
+    t = pathlib.Path(d)
+    m, h, r = monde(t)
+    src = m / "comportement-general" / "CLAUDE-global.md"
+    n = pm.compte_mots(src.read_text(encoding="utf-8"))
+    pm.BUDGETS["global"] = ("CLAUDE-global.md", n)
+    code, out = lance(t, "global", "--version", "v2.4")
+    verifie("budget : égal au plafond → publié", code == 0 and f"{n} mots (plafond {n})" in out)
+    src.write_text(src.read_text(encoding="utf-8") + "- un mot\n", encoding="utf-8")
+    copie = (h / ".claude" / "CLAUDE.md").read_text(encoding="utf-8")
+    code, out = lance(t, "global", "--version", "v2.5")
+    verifie("budget : dépassé → échec, rien copié ni versionné", code == 1 and "budget dépassé de 3 mots" in out
+            and (h / ".claude" / "CLAUDE.md").read_text(encoding="utf-8") == copie and "v2.4" in src.read_text(encoding="utf-8"))
+    code, out = lance(t, "global", "--version", "v2.5", "--dry-run")
+    verifie("budget : dépassé en simulation → échec aussi", code == 1)
+    code, out = lance(t, "global", "--version", "v2.5", "--depasser-budget")
+    verifie("budget : dépassé avec --depasser-budget → publié avec avertissement",
+            code == 0 and "ATTENTION" in out and (h / ".claude" / "CLAUDE.md").read_text(encoding="utf-8") == src.read_text(encoding="utf-8"))
+    code, out = lance(t, "commun")
+    verifie("budget : commun non mesuré", code == 0 and "budget" not in out)
+pm.BUDGETS["global"] = plafond_reel
+
 print(f"{ok} OK, {ko} échec(s)")
 sys.exit(1 if ko else 0)

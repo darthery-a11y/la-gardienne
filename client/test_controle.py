@@ -124,7 +124,10 @@ with tempfile.TemporaryDirectory() as d:
     reglages.write_text(json.dumps({"permissions": {"allow": [PERMISSION]}}), encoding="utf-8")
 
     # sessions.txt : active dans un sous-dossier, archivée, supprimée, hors de son dossier
-    fs = T / "fiches" / "x" / "y"; fs.mkdir(parents=True)
+    fs = T / "fiches" / "compte" / "claude-code-sessions" / "x" / "y"; fs.mkdir(parents=True)
+    # leurre : fiche d'attente sans cwd (sous-dossier waiting-input), à ignorer (14/12/2001)
+    (fs / "waiting-input").mkdir()
+    (fs / "waiting-input" / "local_ok.json").write_text(json.dumps({"sessionId": "local_ok", "entries": []}), encoding="utf-8")
     (modele / "client").mkdir(exist_ok=True)
     (modele / "client" / "sessions.txt").write_text(
         "# en-tête\nS1 · local_ok · a\nS2 · local_arch · b\nS3 · local_absent · c\nS3 · local_ailleurs · d\n", encoding="utf-8")
@@ -135,9 +138,33 @@ with tempfile.TemporaryDirectory() as d:
               "S3 : session local_absent introuvable", "S3 : session hors de son dossier"]
     manquants = [m for m in motifs if m not in out]
     verifie(f"sessions.txt{', manque ' + str(manquants) if manquants else ''}", not manquants, out + err)
+    # dossiers partagés (18/12/2001) : aucun, puis une archivée dans le même dossier (ignorée), puis une active
+    verifie("dossiers : aucun partagé", "2 session(s) active(s), chacune dans son propre dossier" in out, out + err)
+    (fs / "local_vieille.json").write_text(json.dumps({"cwd": str(s1bot), "isArchived": True, "title": "Vieille"}), encoding="utf-8")
+    c, out, err = lance("--toutes", "--sessions-dir", T / "fiches")
+    verifie("dossiers : archivée ignorée", "dossier partagé" not in out, out + err)
+    (fs / "local_fille.json").write_text(json.dumps({"cwd": str(s1bot).upper() + "\\", "isArchived": False,
+                                                     "title": "Fille"}), encoding="utf-8")
+    c, out, err = lance("--toutes", "--sessions-dir", T / "fiches")
+    verifie("dossiers : partagé (casse et barre finale)", c == 1 and "dossier partagé" in out and "« Fille » (local_fille)" in out
+            and "(local_ok)" in out and "Vieille" not in out, out + err)
+    (fs / "local_fille.json").unlink(); (fs / "local_vieille.json").unlink()
     # aucune fiche trouvée : INFO, pas d'écart de sessions
     c, out, err = lance("--toutes", "--sessions-dir", T / "vide")
     verifie("sessions sans fiches", "contrôle sans objet" in out and "introuvable" not in out, out + err)
+
+    # chemins cités par un bloc (outils partagés) : présent, présent avec espace et guillemets, absent
+    outil = T / "atelier" / "aiguilleur"; outil.mkdir(parents=True)
+    (outil / "ia.cmd").write_text("rem\n", encoding="utf-8")
+    absent = outil / "MODE-EMPLOI.md"
+    (modele / "blocs" / "d.md").write_text(
+        f"# D\nClients : S4\n- outil (`& \"{outil / 'ia.cmd'}\"` ; mode d'emploi : `{absent}`) [B-D-01]\n", encoding="utf-8")
+    c, out, err = lance(s1)
+    verifie("bloc : chemin cité absent", c == 1 and "d.md : chemin cité absent" in out and "MODE-EMPLOI.md" in out
+            and f"d.md : chemin présent {outil / 'ia.cmd'}" in out, out + err)
+    absent.write_text("mode\n", encoding="utf-8")
+    c, out, err = lance(s1)
+    verifie("bloc : chemins cités présents", c == 0 and "chemin cité absent" not in out, out + err)
 
     print(f"Total : {total - echec}/{total} réussis")
     sys.exit(1 if echec else 0)

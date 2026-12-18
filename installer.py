@@ -1,14 +1,24 @@
 """Installe La gardienne (Windows) : chemins des règles, fichiers de règles et skills, CLAUDE.md et CLAUDE.local.md de
-la gardienne, réglage de lecture, dépendances, tâches planifiées.
+la gardienne, réglage de lecture, dépendances, tâches planifiées, état des sections (REGISTRE.md), commit.
 
 Usage, depuis le dossier du dépôt cloné :
   python installer.py            installation guidée : une confirmation avant chaque écriture ou installation
   python installer.py --essai    montre tout ce qui serait fait, sans rien écrire ni installer
+  python installer.py --oui      accepte toutes les actions sans question (après accord de l'utilisateur sur la
+                                 sortie de --essai ; c'est ainsi que Claude le lance pendant l'accueil)
 Options : --racine DIR (dossier des sections)  --gardienne DIR (dossier de la gardienne, dans la racine)
+          --atelier DIR (atelier de l'outil ia, facultatif : remplace <ATELIER>)
+          --sans ETAPE (répétable : refuse cette action ; ETAPE parmi copie, chemins, regles, ancien, gardienne,
+          lecture, context7, git, taches, registre, commit ; refus montré aussi en essai)
+          --seulement taches (ne fait que les tâches planifiées de l'évaluation des règles)
+          --garder-ancien (environnement déjà utilisé : l'ancien global et l'ancien <racine>/CLAUDE.md restent
+          actifs par une ligne d'import temporaire marquée ; implicite si la configuration dit mode « existant »)
           --home DIR (dossier personnel ; pour les tests)
-Sans --racine ni --gardienne, les deux sont demandés (défaut : tiré de l'emplacement du dépôt) ; avec --racine
-seule, la gardienne est <racine>/gardienne (ou le nom du dossier parent du dépôt s'il s'appelle modele).
+Chemins : options, sinon configuration de l'accueil (~/.la-gardienne/installation.json, ou le fichier nommé par la
+variable LA_GARDIENNE_CONFIG), sinon demandés (défaut : tiré de l'emplacement du dépôt) ; avec --racine seule, la
+gardienne est <racine>/gardienne (ou le nom du dossier parent du dépôt s'il s'appelle modele).
 Tout fichier existant remplacé est d'abord sauvegardé dans <gardienne>/sauvegardes/<date-heure>/.
+Sans terminal pour répondre (lancé par Claude) et sans --oui, chaque question vaut refus.
 Code de sortie : 0 si l'installation (ou l'essai) va jusqu'au bout, 1 si elle s'arrête. Tests : python test_installer.py
 """
 import argparse
@@ -36,6 +46,78 @@ COPIES = [
     ("commun/CLAUDE-commun.md", "racine", "CLAUDE.md"),
 ]
 NON_REMPLACES = {"README.md", "ARCHITECTURE.md"}  # ils expliquent les noms <RACINE> et <GARDIENNE>
+NON_REMPLACES_DOSSIERS = ("accueil/",)  # modèles remplis par accueil.py ; ACCUEIL.md explique les noms génériques
+# Ancien global et ancien commun gardés actifs pendant la régularisation (environnement déjà utilisé).
+ANCIENS = {("home", ".claude/CLAUDE.md"), ("racine", "CLAUDE.md")}
+NOM_ANCIEN = "CLAUDE-avant-gardienne.md"
+MARQUE_IMPORT = ("## Import temporaire (La gardienne) : anciennes règles, actives jusqu'à la fin de la "
+                 "régularisation ; retrait : accueil.py imports --retirer")
+ETAPES_SANS = ("copie", "chemins", "regles", "ancien", "gardienne", "lecture", "context7", "git", "taches", "registre",
+               "commit")
+CONFIG_DEFAUT = ".la-gardienne/installation.json"
+
+
+# --- configuration de l'accueil (partagée avec accueil/accueil.py) ------------------------------------
+def chemin_config(home, env=None):
+    """Fichier de configuration : variable LA_GARDIENNE_CONFIG si elle est posée, sinon <home>/.la-gardienne/…"""
+    v = (env or os.environ.get)("LA_GARDIENNE_CONFIG")
+    return Path(v) if v else Path(home) / CONFIG_DEFAUT
+
+
+def lire_config(chemin):
+    try:
+        cfg = json.loads(Path(chemin).read_text(encoding="utf-8"))
+        return cfg if isinstance(cfg, dict) else {}
+    except (OSError, ValueError):
+        return {}
+
+
+def ecrire_config(chemin, cfg):
+    chemin = Path(chemin)
+    chemin.parent.mkdir(parents=True, exist_ok=True)
+    chemin.write_bytes((json.dumps(cfg, ensure_ascii=False, indent=2) + "\n").encode("utf-8"))
+
+
+def marquer_etape(cfg, etape, statut="fait", note=""):
+    cfg.setdefault("etapes", {})[etape] = {"statut": statut, "date": datetime.date.today().strftime("%d/%m/%Y"),
+                                           "note": note}
+
+
+# --- import temporaire des anciennes règles ------------------------------------------------------------
+def ligne_import(chemin):
+    """Ligne @ comme la lit controle.py : chemin absolu, chaque espace précédé de \\."""
+    return "@" + str(chemin).replace(" ", "\\ ")
+
+
+def retirer_import(texte):
+    """Texte sans le bloc d'import temporaire (ligne marquée, ligne @ qui suit, ligne vide qui précède).
+    Fins de ligne Windows tolérées (\\r ignoré dans les comparaisons, le reste du texte gardé tel quel)."""
+    lignes = texte.split("\n")
+    nues = [l.rstrip("\r") for l in lignes]
+    if MARQUE_IMPORT not in nues:
+        return texte
+    i = nues.index(MARQUE_IMPORT)
+    fin = i + 2 if i + 1 < len(lignes) and nues[i + 1].startswith("@") else i + 1
+    debut = i - 1 if i > 0 and nues[i - 1] == "" else i
+    return "\n".join(lignes[:debut] + lignes[fin:])
+
+
+def ajouter_import(texte, ancien):
+    texte = retirer_import(texte)
+    return texte + ("" if texte.endswith("\n") else "\n") + f"\n{MARQUE_IMPORT}\n{ligne_import(ancien)}\n"
+
+
+def import_present(texte):
+    return MARQUE_IMPORT in [l.rstrip("\r") for l in texte.split("\n")]
+
+
+def ligne_apres_marque(texte):
+    """Ligne @ qui suit la ligne marquée (sans \\r), ou None."""
+    nues = [l.rstrip("\r") for l in texte.split("\n")]
+    if MARQUE_IMPORT not in nues:
+        return None
+    i = nues.index(MARQUE_IMPORT)
+    return nues[i + 1] if i + 1 < len(nues) and nues[i + 1].startswith("@") else None
 FICHES = ["comportement-general/MODULE.md", "clearprob/MODULE.md"]
 # (nom de la tâche, fichier .cmd, script et arguments, fichier de sortie, planification schtasks)
 # schtasks n'accepte qu'un jour par tâche mensuelle (/d 1,16 est refusé) : une tâche par jour de relevé.
@@ -73,11 +155,19 @@ class Systeme:
     version = sys.version_info[:2]
 
     def demander(self, question, defaut):
-        r = input(f"{question} [{defaut}] : ").strip().strip('"')
+        try:
+            r = input(f"{question} [{defaut}] : ").strip().strip('"')
+        except EOFError:  # pas de terminal pour répondre (lancé par Claude) : valeur par défaut
+            print()
+            r = ""
         return r or defaut
 
     def confirmer(self, question):
-        return input(f"{question} (o/N) : ").strip().lower() in ("o", "oui", "y", "yes")
+        try:
+            return input(f"{question} (o/N) : ").strip().lower() in ("o", "oui", "y", "yes")
+        except EOFError:  # pas de terminal : refus ; relancer avec --oui après l'accord de l'utilisateur
+            print("(pas de réponse possible ici : refusé ; relancer avec --oui après accord)")
+            return False
 
     def trouver(self, programme):
         return shutil.which(programme)
@@ -100,10 +190,16 @@ class Systeme:
 
 
 class Installateur:
-    def __init__(self, depot, racine, gardienne, home, essai, sys_):
+    def __init__(self, depot, racine, gardienne, home, essai, sys_, atelier=None, oui=False, sans=(),
+                 garder_ancien=False, config=None, seulement=None):
         self.depot, self.racine, self.gardienne, self.home = Path(depot), Path(racine), Path(gardienne), Path(home)
         self.modele = self.gardienne / "modele"
         self.essai, self.s = essai, sys_
+        self.atelier = Path(atelier) if atelier else None
+        self.oui, self.sans, self.garder_ancien, self.seulement = oui, set(sans), garder_ancien, seulement
+        self.config = Path(config) if config else None  # configuration de l'accueil (étapes marquées)
+        self.anciens = []  # (fichier chargé, copie de l'ancien contenu) : imports temporaires posés
+        self.taches_ok = False
         self.horodatage = datetime.datetime.now().strftime("%Y%m%d-%H%M%S")
         self.textes = {}  # fichier du dépôt -> texte après remplacement des chemins (sert aux copies)
         self.manuel = []  # étapes laissées à l'utilisateur, rappelées à la fin
@@ -115,15 +211,22 @@ class Installateur:
         print(f"{statut:<6} {texte}")
 
     def refuse(self, etape):
-        """Action refusée : l'étape va à la liste « À faire à la main » (pas en essai, où rien n'est refusé)."""
-        if not self.essai:
+        """Action refusée : l'étape va une fois à la liste « À faire à la main » (pas en essai)."""
+        if not self.essai and etape not in self.manuel:
             self.manuel.append(etape)
 
-    def accord(self, action):
-        """En essai : montre l'action et répond non. Sinon : demande une confirmation."""
+    def accord(self, action, etape=None):
+        """--sans ETAPE : refus, montré aussi en essai. En essai : montre l'action et répond non. --oui : accord.
+        Sinon : question."""
+        if etape in self.sans:
+            self.dire("REFUS", f"{action} (--sans {etape})")
+            return False
         if self.essai:
             self.dire("ESSAI", f"{action} (rien n'est fait)")
             return False
+        if self.oui:
+            self.dire("ACCORD", action)
+            return True
         return self.s.confirmer(action + " ?")
 
     def ecrire(self, cible, texte):
@@ -154,7 +257,7 @@ class Installateur:
         if self.modele.exists() and any(self.modele.iterdir()):
             raise Arret(f"{self.modele} existe déjà et n'est pas vide : lancez installer.py depuis ce dossier, "
                         "ou videz-le.")
-        if self.accord(f"Copier le dépôt dans {self.modele}"):
+        if self.accord(f"Copier le dépôt dans {self.modele}", "copie"):
             shutil.copytree(self.depot, self.modele, dirs_exist_ok=True,
                             ignore=shutil.ignore_patterns("__pycache__"))
             self.dire("FAIT", f"dépôt copié dans {self.modele}")
@@ -167,7 +270,7 @@ class Installateur:
             self.dire("OK", "git : " + self.s.lancer(["git", "--version"])[1].strip())
         elif self.s.windows() and self.s.trouver("winget"):
             self.dire("MANQUE", "git (obligatoire : historique des règles, publication)")
-            if self.accord("Installer git avec `" + " ".join(WINGET_GIT) + "`"):
+            if self.accord("Installer git avec `" + " ".join(WINGET_GIT) + "`", "git"):
                 code, sortie = self.s.lancer(WINGET_GIT)
                 self.dire("FAIT" if code == 0 else "ÉCHEC", "installation de git" + ("" if code == 0 else " : " + sortie.strip()[-200:]))
                 if code == 0:
@@ -196,10 +299,13 @@ class Installateur:
         changes = {}
         for f in sorted(self.depot.rglob("*")):
             rel = f.relative_to(self.depot).as_posix()
-            if not f.is_file() or f.suffix not in (".md", ".txt") or rel in NON_REMPLACES or rel.startswith(".git/"):
+            if (not f.is_file() or f.suffix not in (".md", ".txt") or rel in NON_REMPLACES or rel.startswith(".git/")
+                    or rel.startswith(NON_REMPLACES_DOSSIERS)):
                 continue
             texte = f.read_bytes().decode("utf-8")
             nouveau = texte.replace("<RACINE>", racine).replace("<GARDIENNE>", gardienne)
+            if self.atelier:
+                nouveau = nouveau.replace("<ATELIER>", self.atelier.as_posix())
             if rel in FICHES:
                 nouveau = nouveau.replace("(déployée le JJ/MM/AAAA)", f"(déployée le {aujourdhui})")
             self.textes[rel] = nouveau
@@ -209,10 +315,11 @@ class Installateur:
         if not changes:
             self.dire("OK", "chemins des règles déjà remplacés")
             return
-        self.dire("INFO", f"<RACINE> → {racine} ; <GARDIENNE> → {gardienne} ; date des fiches → {aujourdhui}")
+        atelier = f" ; <ATELIER> → {self.atelier.as_posix()}" if self.atelier else ""
+        self.dire("INFO", f"<RACINE> → {racine} ; <GARDIENNE> → {gardienne}{atelier} ; date des fiches → {aujourdhui}")
         for rel in changes:
             self.dire("", f"  {rel}")
-        if self.accord(f"Remplacer les chemins dans ces {len(changes)} fichier(s) du dépôt"):
+        if self.accord(f"Remplacer les chemins dans ces {len(changes)} fichier(s) du dépôt", "chemins"):
             for rel, texte in changes.items():
                 self.ecrire(self.depot / rel, texte)
             self.dire("FAIT", f"{len(changes)} fichier(s) mis à jour")
@@ -226,21 +333,45 @@ class Installateur:
             if texte is None:
                 texte = (self.depot / src).read_bytes().decode("utf-8")
             cible = (self.home if base == "home" else self.racine) / rel
-            if cible.exists() and cible.read_bytes() == texte.encode("utf-8"):
-                self.dire("OK", f"{cible} déjà à jour")
+            actuel = cible.read_bytes().decode("utf-8", errors="replace") if cible.exists() else None
+            if actuel is not None and retirer_import(actuel) == texte:
+                self.dire("OK", f"{cible} déjà à jour" + (" (import temporaire des anciennes règles en place)"
+                                                         if import_present(actuel) else ""))
                 continue
             etat = "remplacé, après sauvegarde" if cible.exists() else "créé"
             self.dire("", f"  {src} → {cible} ({etat})")
-            a_faire.append((cible, base, rel, texte))
+            a_faire.append((cible, base, rel, texte, actuel))
         if not a_faire:
             return
-        if self.accord(f"Copier ces {len(a_faire)} fichier(s) de règles et de skills"):
-            for cible, base, rel, texte in a_faire:
+        anciens = [x for x in a_faire if x[4] is not None and (x[1], x[2]) in ANCIENS and not import_present(x[4])]
+        if anciens and self.garder_ancien:
+            self.dire("INFO", "anciennes règles gardées actives : chacune est copiée à côté (" + NOM_ANCIEN + "), "
+                              "puis une ligne d'import temporaire marquée est ajoutée au nouveau fichier ; elle est "
+                              "retirée à la fin de la régularisation (le contrôle signale l'écart d'ici là)")
+        if self.accord(f"Copier ces {len(a_faire)} fichier(s) de règles et de skills", "regles"):
+            garder = bool(anciens) and self.garder_ancien and self.accord(
+                f"Garder actives les anciennes règles de {len(anciens)} fichier(s) par un import temporaire", "ancien")
+            for cible, base, rel, texte, actuel in a_faire:
                 if cible.exists():
                     self.dire("SAUVE", f"{cible} → {self.sauvegarder(cible, base, rel)}")
+                if actuel is not None and import_present(actuel):  # import déjà posé : gardé tel quel
+                    ligne = ligne_apres_marque(actuel)
+                    if ligne:
+                        texte = ajouter_import(texte, ligne[1:].replace("\\ ", " "))
+                elif garder and (base, rel) in ANCIENS and actuel is not None:
+                    copie = cible.parent / NOM_ANCIEN
+                    if copie.exists() and copie.read_bytes() != actuel.encode("utf-8"):
+                        copie = cible.parent / NOM_ANCIEN.replace(".md", f"-{self.horodatage}.md")
+                    self.ecrire(copie, actuel)
+                    texte = ajouter_import(texte, copie)
+                    self.anciens.append((cible, copie))
+                    self.dire("FAIT", f"ancien contenu de {cible} copié dans {copie}, importé temporairement")
                 self.ecrire(cible, texte)
             self.dire("FAIT", f"{len(a_faire)} fichier(s) copiés ; /clearprob et /skiller disponibles dans les "
                               "nouvelles sessions")
+            if anciens and not garder:
+                self.manuel.append("Anciennes règles remplacées (copies dans <gardienne>/sauvegardes/) : reprendre "
+                                   "ce qui vous est propre dans les règles locales ou chez la gardienne.")
         elif not self.essai:
             raise Arret("copie des règles refusée.")
 
@@ -267,6 +398,13 @@ class Installateur:
         return {"CLAUDE.md": role, "CLAUDE.local.md": local}
 
     def creer_gardienne(self):
+        if (self.depot / "accueil" / "modeles" / "gardienne").is_dir():
+            self.dire("INFO", "CLAUDE.md et CLAUDE.local.md de la gardienne : créés par l'accueil, à partir de ses "
+                              "modèles (python accueil/accueil.py sections)")
+            if not (self.gardienne / "CLAUDE.md").exists():
+                self.manuel.append(f"Créer la gardienne : python \"{self.modele / 'accueil' / 'accueil.py'}\" "
+                                   "sections --essai, puis avec --oui.")
+            return
         a_faire = {}
         for nom, texte in self.fichiers_gardienne().items():
             cible = self.gardienne / nom
@@ -279,7 +417,7 @@ class Installateur:
                 self.dire("OK", f"{cible} existe déjà : laissé tel quel")
         if not a_faire:
             return
-        if self.accord(f"Créer le CLAUDE.md et le CLAUDE.local.md de la gardienne ({len(a_faire)} fichier(s))"):
+        if self.accord(f"Créer le CLAUDE.md et le CLAUDE.local.md de la gardienne ({len(a_faire)} fichier(s))", "gardienne"):
             for cible, texte in a_faire.items():
                 self.ecrire(cible, texte)
             self.dire("FAIT", f"{len(a_faire)} fichier(s) de la gardienne créés")
@@ -287,31 +425,59 @@ class Installateur:
             self.refuse(f"Créer le CLAUDE.md et le CLAUDE.local.md de la gardienne dans {self.gardienne} "
                         "(README, Installation à la main, étape 8).")
 
+    def motif_clearprob(self):
+        """Motif de lecture des adaptations de /clearprob de chaque section : <RACINE>/*/.claude/clearprob-local.md,
+        sous la forme des règles Read de Claude Code (~/ si la racine est dans le dossier personnel, sinon // suivi
+        du chemin POSIX, lettre de lecteur en minuscule : C:/x devient //c/x)."""
+        try:
+            rel = self.racine.relative_to(self.home).as_posix()
+            base = "~/" + rel if rel != "." else "~"
+        except ValueError:
+            p = self.racine.as_posix()
+            base = "//" + (p[0].lower() + p[2:] if re.match(r"[A-Za-z]:/", p) else p.lstrip("/"))
+        return base.rstrip("/") + "/*/.claude/clearprob-local.md"
+
     def regler_lecture(self):
         f = self.home / ".claude" / "settings.json"
+        voulus = [(LECTURE, "lecture des règles à la demande", "sans cela, les renvois « À la demande » du global "
+                   "sont refusés"),
+                  (self.motif_clearprob(), "lecture des adaptations de /clearprob des sections",
+                   "sans cela, /clearprob demande une autorisation pour lire celle d'un dossier parent")]
         try:
             reglages = json.loads(f.read_text(encoding="utf-8")) if f.exists() else {}
             if not isinstance(reglages, dict):
                 raise ValueError("pas un objet JSON")
         except (OSError, ValueError) as e:
             self.dire("ÉCART", f"{f} illisible ({e}) : non modifié")
-            self.manuel.append(f"Ajouter \"Read({LECTURE})\" à permissions.allow dans {f}.")
+            for motif, _, _ in voulus:
+                self.manuel.append(f"Ajouter \"Read({motif})\" à permissions.allow dans {f}.")
             return
         allow = reglages.get("permissions", {}).get("allow", [])
-        for r in allow if isinstance(allow, list) else []:
-            m = re.fullmatch(r"Read\((.+)\)", r) if isinstance(r, str) else None
-            if r == "Read" or (m and fnmatch.fnmatch(LECTURE, m.group(1).replace("\\", "/"))):
-                self.dire("OK", f"lecture des règles à la demande autorisée ({r})")
-                return
-        if self.accord(f"Ajouter \"Read({LECTURE})\" à permissions.allow de {f}"):
+        manquants = []
+        for motif, quoi, raison in voulus:
+            couvert = None
+            for r in allow if isinstance(allow, list) else []:
+                m = re.fullmatch(r"Read\((.+)\)", r) if isinstance(r, str) else None
+                if r == "Read" or (m and fnmatch.fnmatch(motif, m.group(1).replace("\\", "/"))):
+                    couvert = r
+                    break
+            if couvert:
+                self.dire("OK", f"{quoi} autorisée ({couvert})")
+            else:
+                manquants.append((motif, quoi, raison))
+        if not manquants:
+            return
+        regles = ", ".join(f'"Read({m})"' for m, _, _ in manquants)
+        if self.accord(f"Ajouter {regles} à permissions.allow de {f}", "lecture"):
             if f.exists():
                 self.dire("SAUVE", f"{f} → {self.sauvegarder(f, 'home', '.claude/settings.json')}")
-            reglages.setdefault("permissions", {}).setdefault("allow", []).append(f"Read({LECTURE})")
+            for motif, quoi, _ in manquants:
+                reglages.setdefault("permissions", {}).setdefault("allow", []).append(f"Read({motif})")
             self.ecrire(f, json.dumps(reglages, ensure_ascii=False, indent=2) + "\n")
-            self.dire("FAIT", "lecture des règles à la demande autorisée")
+            self.dire("FAIT", " ; ".join(q for _, q, _ in manquants) + " : autorisée")
         else:
-            self.refuse(f"Ajouter \"Read({LECTURE})\" à permissions.allow dans {f} : sans cela, les renvois "
-                               "« À la demande » du global sont refusés.")
+            for motif, _, raison in manquants:
+                self.refuse(f"Ajouter \"Read({motif})\" à permissions.allow dans {f} : {raison}.")
 
     def installer_context7(self):
         f = self.home / ".claude" / "settings.json"
@@ -331,7 +497,7 @@ class Installateur:
             self.dire("OK", "Context7 : serveur MCP déjà ajouté")
             return
         self.dire("INFO", "Context7 (facultatif, gratuit, sans clé) : documentation à jour des bibliothèques.")
-        if self.accord("Ajouter Context7 : `" + " ".join(CONTEXT7) + "`"):
+        if self.accord("Ajouter Context7 : `" + " ".join(CONTEXT7) + "`", "context7"):
             code, sortie = self.s.lancer(CONTEXT7)
             self.dire("FAIT" if code == 0 else "ÉCHEC", "Context7" + ("" if code == 0 else " : " + sortie.strip()[-200:]))
         else:
@@ -344,9 +510,14 @@ class Installateur:
         if not self.s.trouver("schtasks"):
             self.dire("INFO", "tâches planifiées : schtasks introuvable ; relevé et contrôle à lancer à la main.")
             return
+        self.dire("INFO", "évaluation des règles : relevé des observations le 1er et le 16 (bilan tous les 15 jours, "
+                          "lu par la gardienne : règles gardées, retirées ou changées, sur vos décisions), contrôle "
+                          "des sections le lundi")
+        en_place = 0
         for nom, fichier, args, sortie, planif in TACHES:
             if self.s.lancer(["schtasks", "/query", "/tn", nom])[0] == 0:
                 self.dire("OK", f"tâche planifiée « {nom} » déjà présente")
+                en_place += 1
                 continue
             cmd = self.gardienne / "taches" / fichier
             script = self.modele / Path(*args[0].split("/"))
@@ -358,29 +529,50 @@ class Installateur:
                        f"{py} -c \"import sys; open(sys.argv[1], 'wb').write(b'\\xef\\xbb\\xbf')\" {fichier_sortie}\r\n"
                        f"{ligne} >> {fichier_sortie} 2>&1\r\n")
             self.dire("INFO", f"« {nom} » ({' '.join(planif)}) : {args[0]} → sortie dans {self.gardienne / sortie}")
-            if self.accord(f"Créer la tâche planifiée « {nom} » (script {cmd})"):
+            if self.accord(f"Créer la tâche planifiée « {nom} » (script {cmd})", "taches"):
                 self.ecrire(cmd, contenu)
                 code, out = self.s.lancer(["schtasks", "/create", "/tn", nom, "/tr", f'"{cmd}"', *planif])
                 self.dire("FAIT" if code == 0 else "ÉCHEC", f"tâche « {nom} »" + ("" if code == 0 else " : " + out.strip()[-200:]))
+                en_place += code == 0
             else:
                 self.refuse(f"Lancer de temps en temps : python \"{script}\" {' '.join(args[1:])}".rstrip())
+        self.taches_ok = en_place == len(TACHES)
+
+    def registre(self):
+        """État des sections (REGISTRE.md), cité par le fichier commun : généré dès l'installation."""
+        if not (self.depot / "generer_registre.py").exists():
+            return
+        sortie = self.modele / "REGISTRE.md"
+        if self.accord(f"Générer l'état des sections ({sortie}, par generer_registre.py)", "registre"):
+            # approbations des imports lues par generer_registre.py dans le dossier personnel du système
+            code, out = self.s.lancer([self.s.python(), str(self.modele / "generer_registre.py")])
+            self.dire("FAIT" if code == 0 else "ÉCHEC", "REGISTRE.md" + ("" if code == 0 else " : " + out.strip()[-200:]))
+            self.a_changer = self.a_changer or code == 0
+        else:
+            self.refuse(f"Générer l'état des sections : python \"{self.modele / 'generer_registre.py'}\"")
 
     def committer(self):
         if not ((self.depot / ".git").exists() and self.s.trouver("git")):  # depot = modele, sauf en essai avant copie
             self.manuel.append(f"Dans {self.modele} : `git init`, puis un premier commit (publier_module.py commite "
-                               "à chaque publication).")
+                               "à chaque publication) ; ou `python accueil/accueil.py placer --oui`, qui le fait.")
             return
+        registre = self.modele / "REGISTRE.md"
         if not self.essai:
             code, sortie = self.s.lancer(["git", "-C", str(self.modele), "status", "--porcelain",
                                           "--untracked-files=no"])
-            if code != 0 or not sortie.strip():
+            code2, sortie2 = self.s.lancer(["git", "-C", str(self.modele), "status", "--porcelain", "--",
+                                            "REGISTRE.md"]) if registre.exists() else (0, "")
+            if code != 0 or not (sortie.strip() or sortie2.strip()):
                 return
         elif not self.a_changer:
             return
-        if self.accord("Enregistrer les chemins remplacés dans l'historique git de la gardienne (commit)"):
+        if self.accord("Enregistrer les chemins remplacés et le registre dans l'historique git de la gardienne "
+                       "(commit)", "commit"):
+            if registre.exists():
+                self.s.lancer(["git", "-C", str(self.modele), "add", "--", "REGISTRE.md"])
             code, out = self.s.lancer(["git", "-C", str(self.modele), "-c", "user.name=La gardienne",
                                        "-c", "user.email=gardienne@local", "commit", "-a", "-m",
-                                       "Installation : chemins et date des fiches"])
+                                       "Installation : chemins, date des fiches, registre"])
             self.dire("FAIT" if code == 0 else "ÉCHEC", "commit" + ("" if code == 0 else " : " + out.strip()[-200:]))
 
     def lancer(self):
@@ -389,6 +581,14 @@ class Installateur:
         if not self.s.windows():
             self.dire("INFO", "système autre que Windows : non pris en charge ; winget et tâches planifiées ignorés.")
         self.verifier_python()
+        if self.seulement == "taches":
+            self.planifier()
+            self.noter_config(taches_seules=True)
+            print("\nÀ faire à la main :")
+            for i, m in enumerate(self.manuel, 1):
+                print(f"{i}. {m}")
+            print("\nEssai terminé : rien n'a été écrit ni installé." if self.essai else "\nTâches traitées.")
+            return 0
         self.verifier_dossiers()
         self.verifier_logiciels()
         self.remplacer_chemins()
@@ -397,6 +597,7 @@ class Installateur:
         self.regler_lecture()
         self.installer_context7()
         self.planifier()
+        self.registre()
         self.committer()
         self.manuel += [
             f"Ouvrir une session Claude Code dans {self.gardienne} : c'est la gardienne (ses droits d'écriture : "
@@ -405,11 +606,28 @@ class Installateur:
             "Pour chaque section qui importe un bloc : `claude` dans son dossier, « Yes, allow external imports », `/exit`.",
             f"Vérifier : python \"{self.modele / 'client' / 'controle.py'}\" --toutes",
         ]
+        self.noter_config()
         print("\nÀ faire à la main :")
         for i, m in enumerate(self.manuel, 1):
             print(f"{i}. {m}")
         print("\nEssai terminé : rien n'a été écrit ni installé." if self.essai else "\nInstallation terminée.")
         return 0
+
+    def noter_config(self, taches_seules=False):
+        """Marque les étapes de l'accueil dans sa configuration, si elle existe (jamais en essai)."""
+        if self.essai or not self.config or not self.config.exists():
+            return
+        cfg = lire_config(self.config)
+        if not taches_seules:
+            marquer_etape(cfg, "regles", note="installer.py")
+            for cible, copie in self.anciens:
+                imp = cfg.setdefault("imports_temporaires", [])
+                imp[:] = [x for x in imp if x.get("fichier") != str(cible)] + [{"fichier": str(cible),
+                                                                                 "ancien": str(copie)}]
+        if self.taches_ok:
+            marquer_etape(cfg, "evaluation", note="tâches planifiées en place")
+        ecrire_config(self.config, cfg)
+        self.dire("INFO", f"configuration de l'accueil mise à jour : {self.config}")
 
 
 def main(argv=None, sys_=None):
@@ -419,11 +637,23 @@ def main(argv=None, sys_=None):
     p.add_argument("--essai", action="store_true", help="montre tout sans rien écrire ni installer")
     p.add_argument("--racine", help="dossier qui contient toutes les sections")
     p.add_argument("--gardienne", help="dossier de la gardienne, directement dans la racine")
+    p.add_argument("--atelier", help="atelier de l'outil ia (facultatif), directement dans la racine")
+    p.add_argument("--oui", action="store_true", help="accepte toutes les actions sans question")
+    p.add_argument("--sans", action="append", default=[], choices=ETAPES_SANS, help="refuse cette action")
+    p.add_argument("--seulement", choices=["taches"], help="ne fait que les tâches planifiées")
+    p.add_argument("--garder-ancien", action="store_true", help="anciennes règles actives par import temporaire")
     p.add_argument("--home", default=str(Path.home()), help="dossier personnel (tests)")
     p.add_argument("--depot", default=str(ICI), help=argparse.SUPPRESS)
     a = p.parse_args(argv)
     s = sys_ or Systeme()
     depot = Path(a.depot).resolve()
+    config = chemin_config(a.home, s.env)
+    cfg = lire_config(config)
+    if not (a.racine or a.gardienne) and cfg.get("racine") and cfg.get("gardienne"):
+        a.racine, a.gardienne = cfg["racine"], cfg["gardienne"]
+        print(f"Chemins lus dans la configuration de l'accueil : {config}")
+    if not a.atelier and cfg.get("atelier"):
+        a.atelier = cfg["atelier"]
     gardienne_def = depot.parent if depot.name == "modele" else depot.parent / "gardienne"
     racine = Path(a.racine or (a.gardienne and Path(a.gardienne).parent)
                   or s.demander("Dossier qui contient vos sections (racine)", str(gardienne_def.parent)))
@@ -435,8 +665,11 @@ def main(argv=None, sys_=None):
     else:
         gardienne = Path(s.demander("Dossier de la gardienne", str(racine / gardienne_def.name)))
     gardienne = gardienne.expanduser().resolve()
+    atelier = Path(a.atelier).expanduser().resolve() if a.atelier else None
+    garder = a.garder_ancien or cfg.get("mode") == "existant"
     try:
-        return Installateur(depot, racine, gardienne, Path(a.home), a.essai, s).lancer()
+        return Installateur(depot, racine, gardienne, Path(a.home), a.essai, s, atelier=atelier, oui=a.oui,
+                            sans=a.sans, garder_ancien=garder, config=config, seulement=a.seulement).lancer()
     except Arret as e:
         print(f"ARRÊT  {e}\nL'installation s'arrête ici ; les étapes marquées FAIT plus haut restent faites.")
         return 1

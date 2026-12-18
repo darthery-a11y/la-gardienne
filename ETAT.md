@@ -6,3 +6,5 @@ Tout point ouvert ou rendez-vous daté s'écrit ici et nulle part ailleurs : un 
 
 ## Points ouverts
 - Installation : vérifier les points techniques T1 à T5 (`ARCHITECTURE.md`, fin du fichier).
+- Estimation (expérimental) : après les 5 premières lignes complètes d'`estimations.md`, recalculer k (`recalcul_k.py`) et le proposer à l'utilisateur à la place de la valeur d'origine.
+- Outil `ia`, s'il est installé : juger les seuils d'utilité des tâches à l'essai au butoir donné par le relevé (90 jours après la mise en service).

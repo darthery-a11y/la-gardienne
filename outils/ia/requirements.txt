@@ -1,0 +1,14 @@
+# Dépendances de base de l'outil `ia` (environnement Python séparé .venv) : classe A et `convertir`.
+# Environ 0,4 Go installé. Versions testées avec Python 3.13.
+# La classe B (masquage des données personnelles) demande en plus requirements-classe-b.txt.
+# convertir (Word, PDF, Excel, PowerPoint) : extras de MarkItDown (pandas, mammoth, openpyxl, python-pptx installés avec)
+markitdown[docx,pdf,xlsx,pptx]==0.1.10
+# coffre d'identifiants du système (clés, identifiant de compte Cloudflare)
+keyring==25.7.0
+# image : recadrage et agrandissement des images produites
+pillow==13.0.0
+# récupération d'une vidéo publique sans compte, pour l'enchaînement vidéo vers savoir (procedures/)
+yt-dlp==2026.12.12
+# fuseaux horaires de remise à zéro des quotas (Windows n'a pas de base de fuseaux pour Python)
+tzdata==2026.6
+pytest==9.2.0

@@ -1,0 +1,311 @@
+# Réglages de l'outil `ia`. Aucune clé, aucun compte ici : les clés et l'identifiant de compte Cloudflare sont lus dans
+# le coffre d'identifiants du système (service « ia-gratuites »), voir MODE-EMPLOI.md.
+# Une entrée [modeles.<nom>] par couple service-modèle ; [taches] donne l'ordre de choix.
+# par_jour = 0 : pas de compteur local (quota commun ou inconnu) ; seul le refus 429 du service compte.
+# Quotas : ceux des offres gratuites au moment de l'écriture ; ils changent souvent, à relire dans chaque compte.
+
+[general]
+# Verrou de la classe B (données personnelles masquées avant envoi). Livré fermé.
+# Ne passe à true qu'après la mesure du nettoyeur sur ce poste (tests/mesurer_nettoyeur.py, voir MODE-EMPLOI.md,
+# partie « Ouvrir la classe B ») : formes et liste 100 %, noms inconnus 95 % au moins.
+# Toute modification du nettoyeur oblige à refaire la mesure sur un jeu de contrôle neuf avant de laisser true.
+classe_B_ouverte = false
+sortie_max = 2000
+# « ~ » = dossier personnel (développé au chargement) ; la variable IA_PRIVE le remplace (tests).
+dossier_prive = "~/.ia-prive"
+# Au-delà de ce nombre de jours après « politique_verifiee », un service n'est plus admis en classe B.
+fraicheur_jours = 90
+# Seuil de confiance du modèle de détection local (couche 3 du nettoyeur).
+seuil_detection = 0.3
+# Appels en classe B qui tournent en même temps (modèle de détection : environ 2,9 Go de mémoire chacun) ; les
+# suivants attendent leur tour, 15 min au plus. À baisser sur un poste qui a peu de mémoire.
+classe_B_simultanes = 3
+
+# Plafond de classe par dossier d'appel (ia/plafond.py) : source unique, la ligne « Clients : » du bloc ia.md de la
+# gardienne (<gardienne>/modele/blocs/ia.md, emplacements lus dans ~/.la-gardienne/installation.json).
+# Éteint : rien n'est bloqué, le journal note ce que le contrôle aurait décidé (champ « plafond »).
+# Allumé par la gardienne seulement, après avoir rempli la ligne « Clients : » du bloc.
+[plafond]
+actif = false
+# Sections (noms de dossier, casse ignorée) qui n'envoient jamais rien, même inscrites au bloc. Exemple : ["Sante"].
+sections_refusees = []
+
+# ---------------------------------------------------------------- fournisseurs
+# politique_verifiee : date (AAAA-MM-JJ) à laquelle l'utilisateur a lu lui-même la politique de données du service.
+# Vide : la classe B reste fermée pour ce service. Au-delà de fraicheur_jours, elle se referme jusqu'à la relecture.
+# Ne remplir qu'après lecture : ce que le service fait des données envoyées (conservation, entraînement, relecture
+# humaine), selon le pays du compte.
+
+[fournisseurs.google]
+format = "gemini"
+adresse = "https://generativelanguage.googleapis.com/v1beta"
+cle = "gemini"
+remise_a_zero = "America/Los_Angeles"   # minuit, heure du Pacifique
+classes = ["A", "B"]                    # B : seulement si la politique lue le permet (dépend du pays du compte)
+politique_verifiee = ""
+
+# Cloudflare Workers AI : « {compte} » est remplacé à l'appel par l'identifiant de compte lu dans le coffre
+# d'identifiants (nom « cloudflare-compte »). Le jeton (« cloudflare-jeton ») a une durée de validité : le renouveler.
+[fournisseurs.cloudflare]
+format = "openai"
+adresse = "https://api.cloudflare.com/client/v4/accounts/{compte}/ai/v1"
+adresse_run = "https://api.cloudflare.com/client/v4/accounts/{compte}/ai/run"
+compte = "cloudflare-compte"
+cle = "cloudflare-jeton"
+remise_a_zero = "UTC"
+classes = ["A", "B"]
+politique_verifiee = ""
+
+# Groq : classe A seulement (politique de données non retenue pour des données personnelles, même masquées).
+[fournisseurs.groq]
+format = "openai"
+adresse = "https://api.groq.com/openai/v1"
+cle = "groq"
+remise_a_zero = "UTC"
+classes = ["A"]
+politique_verifiee = ""
+
+# ---------------------------------------------------------------- modèles
+[modeles."gemini-3.5-flash-lite"]
+fournisseur = "google"
+id = "gemini-3.5-flash-lite"
+famille = "gemini"
+capacites = ["texte", "audio", "video"]
+contexte = 1048576
+par_minute = 15
+par_jour = 500
+tokens_minute = 250000
+
+[modeles."gemini-3.1-flash-lite"]
+fournisseur = "google"
+id = "gemini-3.1-flash-lite"
+famille = "gemini"
+capacites = ["texte", "audio", "video"]
+contexte = 1048576
+par_minute = 15
+par_jour = 500
+tokens_minute = 250000
+
+[modeles."gemini-3.8-flash"]
+fournisseur = "google"
+id = "gemini-3.8-flash"
+famille = "gemini"
+capacites = ["texte", "audio", "video"]
+contexte = 1048576
+par_minute = 5
+par_jour = 20
+tokens_minute = 250000
+
+[modeles."gemini-4-hydrogen"]
+fournisseur = "google"
+id = "gemini-4-hydrogen"
+famille = "gemini"
+capacites = ["texte", "audio", "video"]
+contexte = 1048576
+par_minute = 5
+par_jour = 20
+tokens_minute = 250000
+
+[modeles."gemini-3.6-flash"]
+fournisseur = "google"
+id = "gemini-3.6-flash"
+famille = "gemini"
+capacites = ["texte", "audio", "video"]
+contexte = 1048576
+par_minute = 5
+par_jour = 20
+tokens_minute = 250000
+
+[modeles."gemini-3-flash"]
+fournisseur = "google"
+id = "gemini-3-flash-preview"
+famille = "gemini"
+capacites = ["texte", "audio", "video"]
+contexte = 1048576
+par_minute = 5
+par_jour = 20
+tokens_minute = 250000
+
+[modeles."gemma-4-31b"]
+fournisseur = "google"
+id = "gemma-4-31b-it"
+famille = "gemma"
+capacites = ["texte"]
+contexte = 262144
+par_minute = 30
+par_jour = 14400
+tokens_minute = 16000
+systeme_separe = false
+
+[modeles."gemma-4-26b"]
+fournisseur = "google"
+id = "gemma-4-26b-a4b-it"
+famille = "gemma"
+capacites = ["texte"]
+contexte = 262144
+par_minute = 30
+par_jour = 14400
+tokens_minute = 16000
+systeme_separe = false
+
+[modeles."gemini-transcribe-1"]
+fournisseur = "google"
+id = "gemini-transcribe-1"
+famille = "gemini"
+capacites = ["audio"]
+contexte = 1048576
+par_minute = 30
+par_jour = 300
+tokens_minute = 100000
+
+[modeles."cf-gpt-oss-120b"]
+fournisseur = "cloudflare"
+id = "@cf/openai/gpt-oss-120b"
+famille = "gpt-oss"
+capacites = ["texte"]
+contexte = 128000
+par_minute = 0
+par_jour = 0
+tokens_minute = 0
+
+[modeles."cf-gemma-4-26b"]
+fournisseur = "cloudflare"
+id = "@cf/google/gemma-4-26b-a4b-it"
+famille = "gemma"
+capacites = ["texte"]
+contexte = 128000
+par_minute = 0
+par_jour = 0
+tokens_minute = 0
+
+[modeles."cf-whisper-turbo"]
+fournisseur = "cloudflare"
+id = "@cf/openai/whisper-large-v3-turbo"
+famille = "whisper"
+capacites = ["audio"]
+contexte = 0
+par_minute = 0
+par_jour = 0
+tokens_minute = 0
+taille_max_mo = 25
+
+[modeles."groq-gpt-oss-120b"]
+fournisseur = "groq"
+id = "openai/gpt-oss-120b"
+famille = "gpt-oss"
+capacites = ["texte"]
+contexte = 131072
+par_minute = 10
+par_jour = 100
+tokens_minute = 8000
+
+[modeles."groq-qwen3.8-27b"]
+fournisseur = "groq"
+id = "qwen/qwen3.8-27b"
+famille = "qwen"
+capacites = ["texte"]
+contexte = 131072
+par_minute = 0                          # quotas de ce modèle non relevés
+par_jour = 0
+tokens_minute = 0
+
+[modeles."groq-whisper-turbo"]
+fournisseur = "groq"
+id = "whisper-large-v3-turbo"
+famille = "whisper"
+capacites = ["audio"]
+contexte = 0
+par_minute = 10
+par_jour = 100
+tokens_minute = 0
+taille_max_mo = 25
+
+# ---------------------------------------------------------------- modèles retirés
+# Nom et raison : `--modele` sur un de ces noms le refuse en donnant la raison ; un nom retiré resté dans un ordre de
+# tâche est écarté avec le motif « retiré ». Exemple : un service sans compte qui n'accordait plus qu'un appel par an.
+[retires]
+"ovh-gpt-oss-120b" = "OVH sans compte retiré : un seul appel par an accordé"
+"ovh-qwen3.8-27b" = "OVH sans compte retiré : un seul appel par an accordé"
+
+# ---------------------------------------------------------------- ordre de choix par tâche
+# ---------------------------------------------------------------- médias
+# Image : FLUX.1 schnell (licence Apache 2.0 ; relire les conditions de Black Forest Labs et de Cloudflare avant un usage commercial).
+# Coût mesuré (en-tête cf-ai-neurons) : 4 tuiles de 512 × 512 × (4,80 + 9,60 par pas), soit 172,8 pour une image 1024 × 1024 en 4 pas.
+[modeles."cf-flux-schnell"]
+fournisseur = "cloudflare"
+id = "@cf/black-forest-labs/flux-1-schnell"
+famille = "flux"
+capacites = ["image"]
+contexte = 0
+par_minute = 0
+par_jour = 0
+tokens_minute = 0
+
+# Voix : quatre modèles de Gemini TTS, 10 par jour chacun ; bascule de l'un à l'autre.
+# voix_format = "prebuilt" : ancienne forme de requête ; voix_etendues : connaît la bibliothèque étendue de voix.
+[modeles."gemini-tts-3.8"]
+fournisseur = "google"
+id = "gemini-3.8-flash-tts"
+famille = "gemini-tts"
+capacites = ["voix"]
+voix_etendues = true
+contexte = 0
+par_minute = 3
+par_jour = 10
+tokens_minute = 10000
+
+[modeles."gemini-tts-3.8-lite"]
+fournisseur = "google"
+id = "gemini-3.8-flash-lite-tts"
+famille = "gemini-tts"
+capacites = ["voix"]
+voix_etendues = true
+contexte = 0
+par_minute = 3
+par_jour = 10
+tokens_minute = 10000
+
+[modeles."gemini-tts-3.1"]
+fournisseur = "google"
+id = "gemini-3.1-flash-tts-preview"
+famille = "gemini-tts"
+capacites = ["voix"]
+voix_format = "prebuilt"
+contexte = 0
+par_minute = 3
+par_jour = 10
+tokens_minute = 10000
+
+[modeles."gemini-tts-2.5"]
+fournisseur = "google"
+id = "gemini-2.5-flash-preview-tts"
+famille = "gemini-tts"
+capacites = ["voix"]
+voix_format = "prebuilt"
+contexte = 0
+par_minute = 3
+par_jour = 10
+tokens_minute = 10000
+
+[taches]
+image = ["cf-flux-schnell"]
+voix = ["gemini-tts-3.8", "gemini-tts-3.8-lite", "gemini-tts-3.1", "gemini-tts-2.5"]
+demander = ["gemini-3.5-flash-lite", "gemini-3.1-flash-lite", "cf-gpt-oss-120b", "groq-gpt-oss-120b"]
+demander_difficile = ["gemini-3.8-flash", "gemini-4-hydrogen", "gemini-3.6-flash", "cf-gpt-oss-120b"]
+classer = ["gemma-4-31b", "gemma-4-26b", "gemini-3.5-flash-lite", "cf-gpt-oss-120b"]
+lire_page = ["gemini-3.5-flash-lite", "gemini-3.1-flash-lite", "cf-gemma-4-26b"]
+transcrire = ["groq-whisper-turbo", "cf-whisper-turbo", "gemini-transcribe-1"]
+# sous-titres et contrôle de la voix : l'heure de chaque mot est nécessaire (Gemini ne la donne pas)
+sous_titres = ["groq-whisper-turbo", "cf-whisper-turbo"]
+regarder = ["gemini-3.8-flash", "gemini-3.6-flash", "gemini-3-flash"]
+# contrôle d'image : double contrôle, deux groupes de modèles ; sur une image d'essai à 3 défauts, chaque modèle seul
+# en trouvait 1, les deux réunis 2. 3.8 Flash écarté : sans réponse en 300 s.
+# Le second groupe est limité à 20 par jour par modèle : épuisé, le premier avis reste seul (signalé).
+controle_image = ["gemini-3.5-flash-lite", "gemini-3.1-flash-lite"]
+controle_image_2 = ["gemini-3.6-flash", "gemini-3-flash"]
+# liste des pièces attendues : texte seul, une fois par type d'objet (cache pieces.json du dossier privé)
+liste_pieces = ["gemini-3.1-flash-lite", "gemini-3.5-flash-lite", "cf-gpt-oss-120b"]
+# contredire : un avis par groupe, de familles différentes ; secours si un groupe est vide.
+contredire_1 = ["gemini-3.5-flash-lite", "gemini-3.1-flash-lite"]
+contredire_2 = ["cf-gpt-oss-120b", "groq-gpt-oss-120b"]
+contredire_secours = ["groq-qwen3.8-27b"]

@@ -1,0 +1,9 @@
+# Classe B : modèle de détection local des noms (GLiNER2) et ses dépendances. Environ 1,5 Go de plus,
+# plus le modèle lui-même (environ 1,2 Go, téléchargé au premier usage dans le cache de Hugging Face).
+# PyTorch s'installe d'abord, à part, en version processeur (voir MODE-EMPLOI.md) :
+#   pip install torch==2.7.1 --index-url https://download.pytorch.org/whl/cpu
+# Version de PyTorch testée : 2.7.1. Une version plus récente peut être bloquée par le contrôle d'applications de
+# Windows (Smart App Control) : la tester avant de monter.
+-r requirements.txt
+gliner2==2.2.0
+transformers==5.27.1

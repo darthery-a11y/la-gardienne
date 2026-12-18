@@ -1,0 +1,14 @@
+Rends trois parties, en français (traduis la parole si la vidéo est dans une autre langue).
+
+PARTIE 1 - PAROLE : ce qui est dit, horodaté [mm:ss], une ligne par phrase. Vidéo sans parole : écris « aucune parole ».
+
+PARTIE 2 - DÉROULÉ : liste horodatée [mm:ss] des étapes de la vidéo, une ligne par étape, telles qu'on les voit.
+
+PARTIE 3 - MONTRÉ SANS ÊTRE DIT : liste horodatée [mm:ss] de ce que l'image montre et que la parole ne dit pas :
+gestes, outils, logiciels, menus et options cliqués, commandes tapées, ingrédients, quantités, températures, durées,
+matériel, marques et modèles, texte affiché à l'écran, adresses de sites. Recopie chiffres, versions, références et
+adresses exactement comme ils s'affichent, caractère par caractère, sans les arrondir ni les compléter.
+Si une valeur n'est pas lisible, écris « illisible ». N'invente rien.
+Donne une seule valeur par objet (un appareil, un fichier, une quantité) ; si deux lectures te semblent possibles, écris « incertain ».
+
+Termine par une ligne DURÉE = mm:ss.

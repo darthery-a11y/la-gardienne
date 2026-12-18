@@ -1,0 +1,12 @@
+# Liste personnelle de TEST : noms inventés, ne sert qu'aux tests du nettoyeur.
+# Format : un nom par ligne, « Nom | TYPE ».
+Ondine Varlet | PERSONNE
+Mathis Garnier | PERSONNE
+Coralie Moreau | PERSONNE
+Yanis Haddouche | PERSONNE
+Jean-Marc Delorme | PERSONNE
+Lucile Aubépine | PERSONNE
+Bastien Lorrain | PERSONNE
+Dumoulin Électricité | ORGANISATION
+Montbrison | LIEU
+NeoPixelDeLuxe | PSEUDO

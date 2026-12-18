@@ -4,7 +4,9 @@
 - Version : v1.0 (déployée le JJ/MM/AAAA)
 - Applicable à la gardienne : oui.
 - Clients cibles : toutes les sections.
-- Fichiers chez le client : aucun obligatoire ; adaptation facultative dans `.claude/clearprob-local.md` ; règles produites dans `CLAUDE.local.md`, partie `## CLEARprob`.
+- Lancement : par l'utilisateur (`/clearprob`), ou par Claude seulement lors du contrôle de fin de projet (règle générale sur la fin de projet) ; les règles retenues restent toujours le choix de l'utilisateur.
+- Fichiers chez le client : aucun obligatoire ; adaptation facultative dans `.claude/clearprob-local.md` du dossier de travail, sinon du premier dossier parent qui en a un, sans remonter au-dessus du dossier de la section (lu directement par son chemin ; lecture à autoriser dans `~/.claude/settings.json`, règle `Read` sur `<RACINE>/*/.claude/clearprob-local.md`) ; règles produites dans `CLAUDE.local.md`, partie `## CLEARprob`, chacune avec sa preuve datée et son identifiant `[L-nn]`. Session lancée par une autre : règle ou ajustement d'un fichier parent transmis à la session mère.
+- Examens des règles de `## CLEARprob` (faits pendant le bilan, signalés par le relevé de la gardienne) : à 15 jours, appliquée et comprise ? à 30 jours, confirmée par un cas revenu ou une observation ? à 60 jours sans confirmation : la situation s'est-elle représentée ? non → la règle est déplacée dans la mémoire du projet, au lieu d'être retirée. Chaque examen fait est noté `; ex. N j` dans la preuve.
 - Copie chargée : `~/.claude/skills/clearprob/SKILL.md`, recopiée par `publier_module.py clearprob`.
 - Lignes chargées en permanence : aucune pour le skill ; 12 au plus par section (partie `## CLEARprob`).
 - Dépendances : global (partie Observations du fichier à la demande).

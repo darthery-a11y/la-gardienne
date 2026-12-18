@@ -20,6 +20,10 @@ Points contrôlés :
     et travaille dans le dossier de sa section ou un sous-dossier (--sessions-dir pour les tests).
     Fiches lues : %LOCALAPPDATA%/Claude-Data/*/claude-code-sessions/*/*/local_<id>.json (format interne de
     l'application, susceptible de changer : fiche introuvable partout → INFO, pas d'écart).
+ 8. une fois par lancement : chaque chemin absolu (C:\\...) cité entre accents graves dans un bloc existe
+    (outils partagés, PROTOCOLE.md).
+ 9. avec --toutes : aucune session active (non archivée, toutes sections) ne partage son dossier de travail
+    avec une autre ; mêmes fiches que le point 7.
 """
 import os
 import argparse
@@ -74,6 +78,27 @@ def clients(texte):
             noms = [re.sub(r"\s*\(.*?\)", "", n).strip() for n in ligne[len("Clients :"):].split(",")]
             return {n for n in noms if n}
     return set()
+
+
+def chemins_cites(texte):
+    """Chemins absolus Windows cités entre accents graves (guillemets compris : `& "C:\\x\\ia.cmd"`)."""
+    out = []
+    for span in re.findall(r"`([^`\n]*)`", texte or ""):
+        for c in re.findall(r"[A-Za-z]:[\\/][^`\"\n]*", span):
+            c = c.strip()
+            if c and c not in out:
+                out.append(c)
+    return out
+
+
+def controler_chemins(modele):
+    print("== blocs : chemins cités")
+    for b in sorted((modele / "blocs").glob("*.md")):
+        for c in chemins_cites(lire(b)):
+            if pathlib.Path(c).exists():
+                dire("OK", f"{b.name} : chemin présent {c}")
+            else:
+                dire("ÉCART", f"{b.name} : chemin cité absent {c} → demande de correction à l'atelier de l'outil")
 
 
 def externe(cible, dossier):
@@ -200,8 +225,10 @@ def controler(section, modele, projets, home):
 
 
 def fiches_sessions(dossier):
-    """id de session → chemin de sa fiche, pour toutes les fiches trouvées sous dossier."""
-    return {f.stem: f for f in pathlib.Path(dossier).glob("**/local_*.json")}
+    """id de session → chemin de sa fiche, à l'emplacement documenté seulement (*/claude-code-sessions/*/*/).
+    Les fiches des sous-dossiers (ex. waiting-input/, sans cwd) sont ignorées : elles faisaient signaler à tort
+    une session hors de son dossier."""
+    return {f.stem: f for f in pathlib.Path(dossier).glob("*/claude-code-sessions/*/*/local_*.json")}
 
 
 def controler_sessions(racine, sessions_txt, dossier):
@@ -240,6 +267,33 @@ def controler_sessions(racine, sessions_txt, dossier):
             dire("ÉCART", f"{section} : session hors de son dossier ({cwd}) → s'installer dans {attendu}")
 
 
+def controler_dossiers_partages(dossier):
+    """Point 9 : deux sessions actives (non archivées) ne travaillent jamais dans le même dossier : après un
+    /clear, elles confondraient leurs rôles (un dossier, un rôle)."""
+    print("== Un dossier par session (toutes les sessions actives)")
+    fiches = fiches_sessions(dossier) if dossier and pathlib.Path(dossier).is_dir() else {}
+    if not fiches:
+        dire("INFO", f"aucune fiche de session trouvée ({dossier}) : contrôle sans objet")
+        return
+    par_dossier = {}
+    for sid, f in sorted(fiches.items()):
+        try:
+            d = json.loads(f.read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            dire("ÉCART", f"fiche illisible {f}")
+            continue
+        if d.get("isArchived") or not d.get("cwd"):
+            continue
+        k = os.path.normcase(os.path.normpath(d["cwd"]))
+        par_dossier.setdefault(k, []).append((d["cwd"], d.get("title") or "(sans titre)", sid))
+    partages = {k: v for k, v in par_dossier.items() if len(v) > 1}
+    for k, v in sorted(partages.items()):
+        noms = " ; ".join(f"« {t} » ({sid})" for _, t, sid in v)
+        dire("ÉCART", f"dossier partagé {v[0][0]} : {noms} → un sous-dossier par rôle, demande à la session principale")
+    if not partages:
+        dire("OK", f"{len(par_dossier)} session(s) active(s), chacune dans son propre dossier")
+
+
 def main():
     sys.stdout.reconfigure(encoding="utf-8")
     p = argparse.ArgumentParser()
@@ -262,8 +316,10 @@ def main():
         p.error("dossier de section ou --toutes")
     for s in sections:
         controler(s, modele, projets, home)
+    controler_chemins(modele)
     if a.toutes:
         controler_sessions(modele.parent.parent, modele / "client" / "sessions.txt", a.sessions_dir)
+        controler_dossiers_partages(a.sessions_dir)
     print(f"Résultat : {ecarts} écart(s)")
     sys.exit(1 if ecarts else 0)
 

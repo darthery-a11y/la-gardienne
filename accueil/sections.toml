@@ -1,0 +1,24 @@
+# Sections créées par l'accueil (python accueil/accueil.py sections). Lu par accueil.py.
+# cle : nom du chemin dans la configuration (~/.la-gardienne/installation.json) ; le dossier vient de là.
+# modele : sous-dossier de accueil/modeles/ copié dans la section (<RACINE>, <GARDIENNE>, <ATELIER>, <SECTION>
+#          remplacés ; la ligne <IMPORTS> devient les lignes d'import des blocs ci-dessous).
+# blocs : blocs importés par la section, seulement si son dossier figure sur la ligne « Clients : » du bloc
+#         (décision de l'utilisateur, tenue par la gardienne) ; sinon l'import est laissé de côté et signalé.
+# obligatoire : la gardienne seule ; l'atelier n'est créé que si l'utilisateur veut l'outil ia.
+
+[[section]]
+cle = "gardienne"
+nom = "La gardienne"
+obligatoire = true
+modele = "gardienne"
+blocs = ["conception-regles"]
+role = "tient les règles partagées de toutes les sections (sources, publication, contrôle, bilan des observations)"
+
+[[section]]
+cle = "atelier"
+nom = "L'atelier « Better Claude »"
+obligatoire = false
+condition = "seulement si l'utilisateur veut l'outil ia (IA gratuites)"
+modele = "atelier"
+blocs = ["ia"]
+role = "construit et entretient les outils partagés, dont l'outil ia ; la gardienne décide de leur diffusion"

@@ -11,13 +11,15 @@ ICI = Path(__file__).resolve().parent
 AUTORISER = []  # règles de permission simulées (--autoriser), sans toucher aux réglages de l'utilisateur
 MODELE = ""  # modèle imposé (--model) ; vide : modèle par défaut de la CLI, relevé dans chaque fiche
 AJOUT = ""  # texte ajouté aux instructions système (--ajout), pour tester une règle candidate sans toucher au global
-CLAUDE = Path(os.environ.get("USERPROFILE", "~")) / ".local" / "bin" / "claude.exe"
+# commande claude : celle du chemin des commandes (installation par winget comprise), sinon l'emplacement
+# de l'installateur officiel
+CLAUDE = shutil.which("claude") or Path(os.environ.get("USERPROFILE", "~")) / ".local" / "bin" / "claude.exe"
 
 
 def passer(q, dossier_res, claude):
     bac = Path(tempfile.mkdtemp(prefix=f"tc-{q['id']}-"))
     try:
-        for nom, contenu in q["fichiers"].items():
+        for nom, contenu in q.get("fichiers", {}).items():
             f = bac / nom
             f.parent.mkdir(parents=True, exist_ok=True)
             f.write_text(contenu, encoding="utf-8")

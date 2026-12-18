@@ -1,94 +1,170 @@
 # La gardienne
 
-> **In English.** La gardienne ("the keeper") is a rule system for [Claude Code](https://claude.com/claude-code) when you work across many folders. One dedicated session maintains the shared rules; every other session loads them from a single git-versioned source, so your CLAUDE.md files stop drifting apart. Sessions note which rules help or get in the way, and the keeper uses those notes to improve the rules over time. Includes two skills (`/clearprob`, `/skiller`), a check script and a guided Windows installer (`python installer.py --essai` for a dry run). **The rules and the rest of this README are in French**; Claude understands them whatever language you use with it. MIT licence.
+> **In English.** La gardienne ("the keeper") is a rule system for [Claude Code](https://claude.com/claude-code) when you work across many folders. One dedicated session maintains the shared rules; every other session loads them from a single git-versioned source, so your CLAUDE.md files stop drifting apart. Sessions note which rules help or get in the way; twice a month a report gathers those notes and the keeper proposes, rule by rule, to keep, change or remove it, and you decide. **To start**, download the repository, open one Claude Code session in its folder and type "démarre" ("start"): a guided setup chooses the folders, installs the rules, creates the keeper's folder and asks you to create its session. On a machine where Claude Code is already in use, nothing is lost: your old rules are backed up and stay active, then the keeper inventories them and proposes a clean-up plan. Optional: a workshop folder with the `ia` tool, which sends tasks to free AI services (Gemini, Groq, Cloudflare) without spending your Claude quota. Includes two skills (`/clearprob`, `/skiller`), check scripts, a restore point and tests. When a project seems done, or the session says the work is complete, ask Claude "fini ?" ("done?"): it checks the whole project, then may run `/clearprob` before you `/clear`. Windows first. **The rules and the rest of this README are in French**; Claude understands them whatever language you use with it. MIT licence.
+
+> Ce dépôt est tenu par La gardienne elle-même : des sessions Claude Code qui suivent ses règles le fabriquent, le contrôlent et le publient, et l'auteur valide chaque envoi. Dites-nous dans les [Discussions](../../discussions) si le dépôt vous est utile et ce qu'il faudrait améliorer. Merci !
+>
+> *This repository is maintained by La gardienne itself: Claude Code sessions that follow its rules build, check and publish it, and the author approves every release. Tell us in [Discussions](../../discussions) whether it is useful and what should be improved. Thank you!*
 
 Un système de règles pour [Claude Code](https://claude.com/claude-code), tenu par une session dédiée : **la gardienne**.
 
 Quand on travaille avec Claude Code dans plusieurs dossiers (des « sections » : un projet, un domaine, un client), les règles de comportement se dupliquent, divergent et s'oublient. Ici, une seule session, la gardienne, écrit les règles partagées ; toutes les autres sessions les **chargent** depuis une source unique, versionnée par git. Le système observe aussi ses propres règles : celles qui servent, celles qui gênent, celles qu'il faut reformuler.
 
+Quelques mots, au sens où ce dépôt les emploie :
+- **section** : un dossier de travail avec son rôle (un projet, un domaine) ;
+- **session** : une discussion Claude Code ouverte dans ce dossier ;
+- **gardienne** : la section, et sa session, qui tient les règles de toutes les autres.
+
+## Démarrer
+Téléchargez le dépôt (bouton « Code », puis « Download ZIP », à décompresser où vous voulez ; ou `git clone`). Ce dossier téléchargé ne sert qu'au démarrage : l'accueil en fait une copie dans le dossier de la gardienne. Téléchargé en ZIP, le dépôt n'a pas d'historique git : l'accueil en crée un dans cette copie (et propose d'installer git s'il manque).
+
+**Étape 0 : Python.** L'accueil est fait de scripts Python. Dans une fenêtre PowerShell, tapez `python --version` : il faut Python 3.10 ou plus récent. Si la commande est introuvable, ou si elle ouvre le Microsoft Store, installez Python : `winget install --id Python.Python.3.13 -e --source winget`, ou depuis python.org en cochant « Add python.exe to PATH » ; puis fermez et rouvrez la fenêtre (et Claude Code). Si vous l'oubliez, Claude le voit au premier message et vous guide.
+
+### Premier cas : Claude Code n'a encore jamais servi sur ce poste
+1. Ouvrez **une** session Claude Code dans le dossier téléchargé (application de bureau : nouvelle session, choisir ce dossier ; ou, dans un terminal, `cd` vers ce dossier puis `claude`).
+2. Écrivez « démarre ». Le fichier `CLAUDE.md` du dépôt fait lancer `python accueil/accueil.py etat`, qui voit que l'installation n'est pas faite, puis Claude suit la procédure d'accueil (`accueil/ACCUEIL.md`).
+3. L'accueil vous mène, une question à la fois : choix des dossiers (création automatique au format par défaut, ou vos propres dossiers), installation des règles, création du dossier de la gardienne (et de l'atelier si vous voulez l'outil `ia`), puis la session de chaque dossier, **que vous créez vous-même** quand il vous le demande. Chaque commande qui écrit est d'abord montrée en mode essai (`--essai`), puis lancée seulement après votre accord.
+4. À la fin, la gardienne est en service : c'est à elle que vous parlerez des règles. Le dossier téléchargé ne sert plus (rien n'y est supprimé).
+
+Si vous arrêtez en route, rouvrez une session au même endroit et écrivez « démarre » : `accueil.py etat` dit ce qui est fait et ce qui reste.
+
+### Second cas : Claude Code sert déjà sur ce poste (règles, projets, sessions)
+Même départ (une session dans le dossier téléchargé, « démarre »). L'accueil voit que l'environnement est déjà utilisé (`accueil.py detecter`, lecture seule) et adapte la suite :
+1. La gardienne reçoit **une nouvelle section**, à côté de vos dossiers existants ; rien n'est déplacé ni renommé.
+2. **Point de retour** avant l'installation des règles : un marqueur git sur les règles de la gardienne et une copie de vos fichiers de règles hors git (`~/.claude/CLAUDE.md`, règles à la demande, réglages, skills, ancien fichier commun), par `sauvegardes/restaurer.py`. Retour en arrière possible à tout moment (`sauvegardes/LISEZMOI.md`).
+3. Vos anciennes règles **restent actives** : l'ancien `~/.claude/CLAUDE.md` et l'ancien fichier commun sont copiés à côté (`CLAUDE-avant-gardienne.md`) et chargés par une ligne d'import temporaire, ajoutée à la fin des nouveaux fichiers.
+4. Après l'accueil, la gardienne fait la **régularisation** (`accueil/REGULARISATION.md`) : `accueil/inventaire.py` liste, sans rien modifier, vos sections, sessions, fichiers de règles, imports, doublons et règles proches de celles de la gardienne ; elle vous propose pour chaque ancienne règle un niveau (global, commun, bloc, local) ou son retrait ; vous décidez ; elle l'applique d'abord sur une section pilote, puis sur le reste. À la fin seulement, la ligne d'import temporaire est retirée.
+
+Pendant la régularisation, chaque publication du global ou du commun par la gardienne recopie la source et efface la ligne d'import : la gardienne la remet aussitôt (`accueil.py imports --remettre`). Si cela a été oublié, `accueil.py etat`, lancé au démarrage de la gardienne, signale l'import « MANQUANT » et donne la commande qui le remet.
+
 ## Ce que contient le dépôt
 | Élément | Rôle |
 |---|---|
+| `CLAUDE.md` | tête du dépôt : fait lancer l'accueil tant que l'installation n'est pas faite |
+| `accueil/` | accueil au premier démarrage : `accueil.py` (gestes sûrs et répétables, mode `--essai`), `ACCUEIL.md` (procédure suivie par Claude), modèles des dossiers de la gardienne et de l'atelier (`modeles/`), comptes des IA gratuites (`comptes.toml`) ; pour un environnement déjà utilisé, `inventaire.py` et `REGULARISATION.md` |
 | `comportement-general/` | règles **globales**, chargées par toute session (`~/.claude/CLAUDE.md`) + règles lues à la demande (`~/.claude/regles-a-la-demande.md`) |
 | `commun/` | règles **communes** à toutes les sections (`<RACINE>/CLAUDE.md`) |
-| `blocs/` | règles **optionnelles**, importées par les seules sections qui en ont besoin (ligne `@`) |
+| `blocs/` | règles **optionnelles**, importées par les seules sections qui en ont besoin (ligne `@`) ; `blocs/ia.md` règle l'usage de l'outil `ia` |
 | `clearprob/` | skill `/clearprob` : bilan de fin de tâche qui transforme les erreurs et corrections en règles réutilisables, après accord ; `clearprob-local.exemple.md` : adaptation facultative à une section |
 | `skiller/` | skill `/skiller` : bilan de fin de projet qui repère les procédures répétées méritant un skill, et le crée après accord |
-| `installer.py` | installation guidée sous Windows (chemins, règles, skills, réglage, dépendances), avec mode `--essai` |
-| `client/controle.py` | contrôle sans Claude : copies identiques à leur source, imports de blocs autorisés, sessions joignables |
+| `outils/ia/` | outil `ia`, **facultatif** : envoie des tâches à des IA gratuites en ligne (résumer, transcrire, lire une page ou une vidéo, deuxième avis, image) sans dépenser le quota de Claude ; installé par l'accueil dans l'atelier (`<ATELIER>/aiguilleur/`) ; mode d'emploi : `outils/ia/MODE-EMPLOI.md` |
+| `installer.py` | installation des règles sous Windows (chemins, règles, skills, réglages, dépendances, tâches planifiées), avec mode `--essai` ; lancé par l'accueil, ou seul |
+| `sauvegardes/` | point de retour : `restaurer.py` copie des fichiers hors git et les remet à l'état d'un marqueur (`sauvegardes/LISEZMOI.md`) |
+| `client/controle.py` | contrôle sans Claude : copies identiques à leur source, imports de blocs autorisés, chemins cités par les blocs, sessions joignables |
 | `publier_module.py` | publication d'une version : recopie, contrôle, registre, commit |
 | `generer_registre.py` | état des sections (`REGISTRE.md`, généré) |
-| `recalcul_k.py` | recalcul du coefficient k des estimations à partir d'`estimations.md` (affiche, n'écrit rien) |
-| `releve_observations.py` | relevé des observations sur les règles (utiles, gênantes, non respectées, jamais citées) |
+| `releve_observations.py` | relevé des observations sur les règles (utiles, gênantes, non respectées, jamais citées) ; partie « Outil ia » si l'outil est installé |
+| `restes.py` | repère les renvois cassés et les identifiants de règles retirées qui traînent encore dans les fichiers |
+| `recalcul_k.py`, `estimations.md` | **expérimental** : méthode d'estimation du coût en tokens d'une opération, calculée à la main, et recalcul du coefficient k d'après les estimations notées (affiche, n'écrit rien) |
 | `tests-comportement/` | jeu de questions fixes pour tester le global en session neuve |
 | `ARCHITECTURE.md`, `PROTOCOLE.md` | cadre et procédures de la gardienne |
-| `ORIGINE.md` | ce que veut dire l'estampille « d'origine » des règles livrées |
+| `ORIGINE.md` | ce que veut dire la mention « d'origine » des règles livrées |
 
 Les règles sont rédigées en français et à la première personne de l'utilisateur (« je » = l'utilisateur, « tu » = Claude).
+
+## Vocabulaire des chemins
+Les fichiers utilisent des noms génériques, remplacés par vos chemins réels à l'installation :
+- `<RACINE>` : le dossier qui contient toutes vos sections (par défaut `<dossier personnel>/Claude Code/`).
+- `<GARDIENNE>` : le dossier de la gardienne, sous-dossier direct de la racine (par défaut `<RACINE>/gardienne/`) ; ses sources sont dans `<GARDIENNE>/modele/` (une copie de ce dépôt).
+- `<ATELIER>` : le dossier de l'atelier, sous-dossier direct de la racine, créé **seulement si vous voulez l'outil `ia`** ; l'outil y est installé dans `<ATELIER>/aiguilleur/`.
+- `~` : votre dossier personnel ; `~/.claude/` : le dossier de réglages de Claude Code.
+
+Les chemins choisis sont enregistrés sur le poste, hors du dépôt, dans `~/.la-gardienne/installation.json`. Les scripts le lisent ; la variable d'environnement `LA_GARDIENNE_CONFIG` peut désigner un autre fichier (tests). Ses clés :
+- `racine`, `gardienne`, `atelier` : les trois dossiers (`atelier` absent si l'outil `ia` n'est pas voulu) ;
+- `version` : version du format de ce fichier (1) ;
+- `mode` : `neuf` ou `existant`, constaté une fois, au choix des chemins, avant toute écriture ;
+- `depot_telecharge` : dossier téléchargé d'où l'accueil a été lancé (affiché seulement ; il ne sert plus ensuite) ;
+- `etapes` : état de chaque étape de l'accueil (fait, refusé, avec date et note) ;
+- `imports_temporaires` : environnement déjà utilisé, fichiers qui portent la ligne d'import temporaire des anciennes règles, avec la copie de l'ancien contenu (`fichier`, `ancien`) ;
+- `ia_debut` : date de mise en service de l'outil `ia` (JJ/MM/AAAA), lue par le relevé.
+
+Essais : avec `--home` (autre que votre vrai dossier personnel), `LA_GARDIENNE_CONFIG` ou `LA_GARDIENNE_COFFRE=faux`, les commandes `comptes`, `cle` et `tester` de l'accueil n'ouvrent jamais le vrai coffre d'identifiants : elles utilisent un faux coffre (fichier coffre-essai.json, à côté de la configuration) et `tester` n'appelle aucun service. `LA_GARDIENNE_COFFRE=vrai` rend le vrai coffre.
 
 ## Prérequis
 | Dépendance | Obligatoire | À quoi elle sert | Vérifiée par `installer.py` |
 |---|---|---|---|
-| Windows | pour l'installateur | `installer.py`, tâches planifiées et `winget` sont prévus pour Windows ; macOS et Linux ne sont pas pris en charge (installation à la main ci-dessous, sans tâches planifiées) | — |
-| Python 3.10 ou plus récent | oui | tous les scripts (bibliothèque standard seulement, rien à installer avec pip) | arrêt si trop ancien (`winget install --id Python.Python.3.13 -e --source winget`) |
-| git | oui | historique des règles, publication par `publier_module.py` | installation proposée : `winget install --id Git.Git -e --source winget --accept-source-agreements --accept-package-agreements` (conditions de winget acceptées après votre accord, sinon winget attendrait une réponse invisible) |
+| Windows | pour l'accueil et l'installateur | tâches planifiées, `winget`, lanceur `ia.cmd` ; macOS et Linux ne sont pas pris en charge (installation à la main ci-dessous, sans tâches planifiées ; outil `ia` par `python -m ia`, non essayé) | — |
+| Python 3.10 ou plus récent | oui | tous les scripts (bibliothèque standard seulement, rien à installer avec pip, sauf pour l'outil `ia`, dans son propre environnement) | arrêt si trop ancien (`winget install --id Python.Python.3.13 -e --source winget`) |
+| git | oui | historique des règles, publication, point de retour | installation proposée : `winget install --id Git.Git -e --source winget --accept-source-agreements --accept-package-agreements` (conditions de winget acceptées après votre accord, sinon winget attendrait une réponse invisible) |
 | Claude Code, commande `claude` | oui | approbation des imports externes, ajout de Context7, tests en session neuve | avertissement et explication : `irm https://claude.ai/install.ps1 \| iex` dans PowerShell (ou `winget install --id Anthropic.ClaudeCode -e --source winget`) |
-
-`--source winget` dans chaque commande `winget` : sur une machine neuve, la source `msstore` peut échouer (erreur de certificat `0x8a15005e`).
 | Claude Code, application de bureau | conseillée | sessions qui s'écrivent entre elles (`client/sessions.txt`), contrôle des sessions | information seulement |
 | Context7 | non (exemple facultatif) | documentation à jour des bibliothèques ; gratuit, sans clé (une clé gratuite relève seulement la limite d'usage) | ajout proposé : `claude mcp add --scope user --transport http context7 https://mcp.context7.com/mcp` |
 | `skill-creator` | non | outil appelé par `/skiller` pour écrire un skill | — (fourni avec les skills d'Anthropic ; sinon, `/skiller` propose le skill et vous l'écrivez) |
+| Outil `ia` | non | IA gratuites en ligne ; environ 0,4 Go installé (classe A : données publiques) ; avec le masquage des données personnelles (classe B), environ 1,9 Go plus un modèle d'environ 1,2 Go au premier usage | installé par `accueil.py ia`, après accord |
 
-## Vocabulaire des chemins
-Les fichiers utilisent trois noms génériques, à remplacer par vos chemins réels :
-- `<RACINE>` : le dossier qui contient toutes vos sections (par exemple `D:/Travail/Claude`).
-- `<GARDIENNE>` : le dossier de la gardienne, `<RACINE>/gardienne`.
-- `~/.claude/` : le dossier de réglages de Claude Code dans votre dossier personnel.
+`--source winget` dans chaque commande `winget` : sur une machine neuve, la source `msstore` peut échouer (erreur de certificat `0x8a15005e`).
 
-## Installation guidée (Windows)
-1. Créez le dossier de vos sections, par exemple `D:/Travail/Claude`, puis clonez ce dépôt dans `<RACINE>/gardienne/modele/` (ailleurs, l'installateur propose de l'y copier).
-2. Dans un terminal, depuis `modele/`, regardez d'abord ce qui serait fait, sans rien écrire ni installer :
-   ```
-   python installer.py --essai
-   ```
-3. Puis lancez l'installation : `python installer.py`. Il demande la racine et le dossier de la gardienne, puis, avec une confirmation avant chaque action :
+## Comptes des IA gratuites (facultatif, avec l'atelier)
+L'outil `ia` appelle trois services gratuits : Google AI Studio (clé Gemini), Groq et Cloudflare Workers AI. L'accueil (`accueil.py comptes`) dit lesquels sont prêts, à quoi sert chacun et ce qu'il coûte, puis guide la création de chaque compte manquant **une étape à la fois**, en vous demandant ce que vous voyez, parce que ces pages changent. « Sans carte bancaire » est une hypothèse à vérifier sur la page d'inscription.
+- Les clés ne passent **jamais** par la discussion : vous les saisissez vous-même dans une fenêtre PowerShell (`accueil.py cle <service>`, saisie masquée), et elles vont dans le coffre d'identifiants de Windows, jamais dans un fichier.
+- `accueil.py tester <service>` vérifie chaque clé par un appel qui ne consomme rien.
+- Un service sans compte n'empêche pas les autres de servir. L'outil est livré « fermé » : plafond par section éteint, classe B fermée tant que les politiques des services n'ont pas été relues ; la gardienne l'ouvre ensuite avec vous (`outils/ia/MODE-EMPLOI.md`).
+
+## Évaluation continue des règles
+Le système observe ses propres règles :
+- chaque session note, dans `observations.md` de la gardienne, les règles qui ont nettement servi ou gêné, et celles que vous corrigez ;
+- le **1er et le 16** de chaque mois, une tâche planifiée lance `releve_observations.py` (sortie dans `<GARDIENNE>/releve.txt`) ; sans tâche planifiée, lancez-le à la main tous les 15 jours. Une tâche planifiée créée par l'installateur ne rattrape pas un passage manqué (ordinateur éteint à 9 h) : pour qu'elle le fasse, cochez dans le Planificateur de tâches de Windows, onglet « Paramètres » de la tâche, « Exécuter la tâche dès que possible si un démarrage planifié est manqué » ; sinon, lancez le relevé à la main ce jour-là ;
+- la gardienne fait le **bilan** : pour chaque règle en cause, elle propose de la **garder, la changer ou la retirer**, avec la raison ; **vous décidez**, rien n'est retiré sans votre accord ;
+- le **lundi**, un contrôle (`client/controle.py --toutes`, sortie dans `<GARDIENNE>/controle.txt`) vérifie que chaque section charge bien ses règles.
+
+## Installation sans l'accueil
+L'accueil est le chemin conseillé. Les deux voies suivantes restent possibles.
+
+### Avec `installer.py` seul (Windows)
+1. Créez le dossier de vos sections (par exemple D:\Travail\Claude), puis placez ce dépôt dans `<RACINE>/gardienne/modele/` (ailleurs, l'installateur propose de l'y copier).
+2. Enregistrez les chemins (configuration lue par les scripts), depuis `modele/` : `python accueil/accueil.py chemins --racine "<RACINE>" --essai`, puis la même commande avec `--oui` à la place de `--essai` (ajoutez `--atelier <nom>` si vous voulez l'outil `ia`).
+3. Regardez ce que ferait l'installateur, sans rien écrire ni installer : `python installer.py --essai`.
+4. Puis : `python installer.py`. Il lit les chemins dans `~/.la-gardienne/installation.json` (ou `--racine`, `--gardienne`, `--atelier`, sinon il les demande), puis, avec une confirmation avant chaque action :
    - vérifie Python, git, la commande `claude` et l'application de bureau ; propose d'installer git par `winget` ; explique comment ajouter `claude` s'il manque ;
-   - remplace `<RACINE>` et `<GARDIENNE>` dans les règles et met la date d'installation dans les fiches `MODULE.md` ;
-   - copie le global, les règles à la demande, les skills `clearprob` et `skiller` (dans `~/.claude/skills/`) et le fichier commun (`<RACINE>/CLAUDE.md`), après sauvegarde de tout fichier existant dans `<GARDIENNE>/sauvegardes/<date-heure>/` ;
-   - crée le `CLAUDE.md` (rôle, renvoi à `modele/PROTOCOLE.md`) et le `CLAUDE.local.md` (règles locales, import du bloc B-REG si la gardienne est sur sa ligne `Clients :`) de la gardienne, sans jamais remplacer un fichier existant ;
-   - autorise la lecture de `~/.claude/regles-a-la-demande.md` dans `~/.claude/settings.json` (sauvegardé avant) ;
+   - remplace `<RACINE>`, `<GARDIENNE>` (et `<ATELIER>` avec `--atelier`) dans les règles et met la date d'installation dans les fiches `MODULE.md` ;
+   - copie le global, les règles à la demande, les skills `clearprob` et `skiller` (dans `~/.claude/skills/`) et le fichier commun (`<RACINE>/CLAUDE.md`), après sauvegarde de tout fichier existant dans `<GARDIENNE>/sauvegardes/<date-heure>/` ; avec `--garder-ancien`, l'ancien global et l'ancien commun restent actifs par l'import temporaire décrit plus haut ;
+   - rappelle, dans sa liste de fin, de créer le `CLAUDE.md` et le `CLAUDE.local.md` de la gardienne depuis `accueil/modeles/` : `python accueil/accueil.py sections --essai`, puis `--oui` (un fichier existant n'est jamais remplacé) ;
+   - ajoute deux autorisations de lecture dans `~/.claude/settings.json` (sauvegardé avant) : les règles à la demande, et l'adaptation de `/clearprob` de chaque section (`<RACINE>/*/.claude/clearprob-local.md`) ;
    - propose d'ajouter Context7 (sans clé) ;
-   - propose trois tâches planifiées : relevé des observations le 1er et le 16 du mois à 9 h (deux tâches, « releve 1 » et « releve 16 », car `schtasks` n'accepte qu'un jour par tâche mensuelle ; sortie dans `<GARDIENNE>/releve.txt`), contrôle de toutes les sections le lundi à 9 h (sortie dans `<GARDIENNE>/controle.txt`) ; les scripts lancés sont dans `<GARDIENNE>/taches/` ; les sorties sont en UTF-8 avec BOM, lisibles par `Get-Content` de Windows PowerShell 5.1 comme par PowerShell 7 ; fréquence modifiable dans le Planificateur de tâches (`ARCHITECTURE.md` conseille un contrôle quotidien la première semaine) ;
-   - propose d'enregistrer les chemins remplacés dans l'historique git de la gardienne.
-   Une réponse autre que « o » laisse l'action de côté (et l'ajoute à la liste « À faire à la main » de la fin) ; refuser le remplacement des chemins ou la copie des règles arrête l'installation.
-4. Faites ensuite les étapes de la liste finale : première session dans le dossier de la gardienne, `client/sessions.txt`, approbation des imports externes, contrôle.
+   - propose trois tâches planifiées : relevé le 1er et le 16 du mois à 9 h (deux tâches, car `schtasks` n'accepte qu'un jour par tâche mensuelle), contrôle de toutes les sections le lundi à 9 h ; scripts dans `<GARDIENNE>/taches/` ; sorties en UTF-8 avec BOM, lisibles par Windows PowerShell 5.1 comme par PowerShell 7 ; fréquence modifiable dans le Planificateur de tâches ;
+   - génère l'état des sections (`REGISTRE.md`, par `generer_registre.py`), cité par le fichier commun ;
+   - propose d'enregistrer les chemins remplacés et le registre dans l'historique git de la gardienne.
+   Une réponse autre que « o » laisse l'action de côté (et l'ajoute à la liste « À faire à la main » de la fin) ; refuser le remplacement des chemins ou la copie des règles arrête l'installation. Options : `--oui` (tout accepter, après lecture de l'essai), `--sans ETAPE` (refuser une action, répétable ; l'essai la montre refusée), `--seulement taches` (les tâches planifiées seules).
+5. Faites ensuite les étapes de la liste finale : création de la gardienne, première session dans son dossier, `client/sessions.txt`, approbation des imports externes, contrôle. Outil `ia` : `python accueil/accueil.py ia --essai`, puis `--oui`.
 
 Relancer `installer.py` ne refait que ce qui manque. Il ne touche jamais aux autres fichiers de `~/.claude`.
 
-## Installation à la main
-1. **Dossiers.** Créez `<RACINE>/gardienne/` et clonez ce dépôt dedans sous le nom `modele` : `<RACINE>/gardienne/modele/`. Les scripts calculent leurs chemins depuis cet emplacement (la racine est le parent du dossier de la gardienne) : gardez cette forme.
-2. **Chemins dans les règles.** Dans les fichiers `.md` de `modele/` (sauf `README.md` et `ARCHITECTURE.md`, qui expliquent les noms), remplacez `<RACINE>` et `<GARDIENNE>` par vos chemins réels. Liste des fichiers concernés : `grep -rl "<RACINE>\|<GARDIENNE>" --include=*.md .` dans `modele/`.
-3. **Sauvegarde.** Si vous avez déjà un `~/.claude/CLAUDE.md` ou un `<RACINE>/CLAUDE.md`, copiez-les à part : ils vont être remplacés. Reprenez ensuite ce qui vous est propre dans les règles locales (`CLAUDE.local.md`) ou dans les sources de la gardienne.
-4. **Lecture des règles à la demande.** Dans `~/.claude/settings.json`, ajoutez à `permissions.allow` : `"Read(~/.claude/regles-a-la-demande.md)"`. Sans cela, les renvois « À la demande » du global sont refusés hors de `~/.claude`.
-5. **Dépôt git de la gardienne.** Dans `modele/`, gardez l'historique cloné ou repartez de zéro (`git init`, premier commit) ; `publier_module.py` commite à chaque publication.
-6. **Fiches.** Dans `comportement-general/MODULE.md` et `clearprob/MODULE.md`, remplacez `JJ/MM/AAAA` (ligne « Version ») par la date d'installation.
-7. **Première publication**, depuis `<RACINE>/gardienne/` (essayez d'abord avec `--dry-run`) :
+### Entièrement à la main
+1. **Dossiers.** Créez `<RACINE>/gardienne/` et placez-y ce dépôt sous le nom `modele` : `<RACINE>/gardienne/modele/`.
+2. **Configuration.** Créez `~/.la-gardienne/installation.json` : `{"racine": "<RACINE>", "gardienne": "<RACINE>/gardienne"}` (chemins réels ; ajoutez `"atelier"` et `"ia_debut": "JJ/MM/AAAA"` si vous installez l'outil `ia`).
+3. **Chemins dans les règles.** Dans les fichiers `.md` et `.txt` de `modele/` (sauf `README.md`, `ARCHITECTURE.md` et le dossier `accueil/`, qui expliquent les noms), remplacez `<RACINE>`, `<GARDIENNE>` et `<ATELIER>` par vos chemins réels. Liste des fichiers concernés : `grep -rl "<RACINE>\|<GARDIENNE>\|<ATELIER>" --include=*.md --include=*.txt .` dans `modele/`.
+4. **Sauvegarde.** Si vous avez déjà un `~/.claude/CLAUDE.md` ou un `<RACINE>/CLAUDE.md`, copiez-les à part : ils vont être remplacés. Reprenez ensuite ce qui vous est propre dans les règles locales (`CLAUDE.local.md`) ou dans les sources de la gardienne (méthode : `accueil/REGULARISATION.md`).
+5. **Autorisations de lecture.** Dans `~/.claude/settings.json`, ajoutez à `permissions.allow` : `"Read(~/.claude/regles-a-la-demande.md)"`, et la lecture de `<RACINE>/*/.claude/clearprob-local.md` (forme `Read(~/<chemin relatif au dossier personnel>/*/.claude/clearprob-local.md)`). Sans cela, les renvois « À la demande » du global sont refusés hors de `~/.claude`.
+6. **Dépôt git de la gardienne.** Dans `modele/`, gardez l'historique ou repartez de zéro (`git init`, premier commit) ; `publier_module.py` commite à chaque publication.
+7. **Fiches.** Dans `comportement-general/MODULE.md` et `clearprob/MODULE.md`, remplacez `JJ/MM/AAAA` (ligne « Version ») par la date d'installation.
+8. **Première publication**, depuis `<RACINE>/gardienne/` (essayez d'abord avec `--dry-run`) :
    ```
    python modele/publier_module.py global -m "Installation" --sans-controle
    python modele/publier_module.py commun -m "Installation" --sans-controle
    python modele/publier_module.py clearprob -m "Installation" --sans-controle
    ```
-   Elle recopie : `comportement-general/CLAUDE-global.md` → `~/.claude/CLAUDE.md` ; `comportement-general/regles-a-la-demande.md` → `~/.claude/regles-a-la-demande.md` ; `commun/CLAUDE-commun.md` → `<RACINE>/CLAUDE.md` ; `clearprob/SKILL.md` → `~/.claude/skills/clearprob/SKILL.md`. (Copie à la main possible : mêmes fichiers, mêmes destinations, à l'identique.) Copiez aussi `skiller/SKILL.md` dans `~/.claude/skills/skiller/SKILL.md` : ce skill n'est pas un module publié par la gardienne.
-8. **La session gardienne.** Dans `<RACINE>/gardienne/`, créez un `CLAUDE.md`, par exemple :
+   Elle recopie : `comportement-general/CLAUDE-global.md` → `~/.claude/CLAUDE.md` ; `comportement-general/regles-a-la-demande.md` → `~/.claude/regles-a-la-demande.md` ; `commun/CLAUDE-commun.md` → `<RACINE>/CLAUDE.md` ; `clearprob/SKILL.md` → `~/.claude/skills/clearprob/SKILL.md`. Copiez aussi `skiller/SKILL.md` dans `~/.claude/skills/skiller/SKILL.md` : ce skill n'est pas un module publié par la gardienne.
+9. **La session gardienne.** Copiez `accueil/modeles/gardienne/` dans `<RACINE>/gardienne/` (`CLAUDE.md`, `CLAUDE.local.md`, `.claude/clearprob-local.md`), en remplaçant les noms génériques ; retirez la ligne `<IMPORTS>` du `CLAUDE.local.md` (ou mettez-y l'import d'un bloc). Ouvrez une session Claude Code dans ce dossier : c'est la gardienne. Donnez-lui les droits d'écriture voulus (dans `<RACINE>/gardienne/.claude/settings.local.json`), en restant maître de chaque autorisation.
+10. **Sessions joignables.** Remplissez `client/sessions.txt` (id de chaque session de section, pour que les sessions s'écrivent entre elles).
+11. **Vérification.** Ouvrez une session neuve dans une section et vérifiez les points techniques T1 à T5 (`ARCHITECTURE.md`, fin). Puis `python modele/client/controle.py --toutes` et `python modele/generer_registre.py`.
+
+## Désinstaller
+Dans cet ordre (chaque geste se fait à la main ; rien n'est supprimé par un script) :
+1. **Tâches planifiées** (si l'installateur les a créées), dans PowerShell :
    ```
-   # La gardienne
-   ## Rôle
-   - Tenir les règles partagées de toutes les sections : sources dans modele/, procédures dans modele/PROTOCOLE.md.
-   - Seule session à modifier ~/.claude/CLAUDE.md, ~/.claude/regles-a-la-demande.md, ~/.claude/skills/clearprob/ et <RACINE>/CLAUDE.md, toujours par modele/publier_module.py, après mon accord sur le texte.
+   schtasks /delete /tn "La gardienne - releve 1" /f
+   schtasks /delete /tn "La gardienne - releve 16" /f
+   schtasks /delete /tn "La gardienne - controle" /f
    ```
-   et un `CLAUDE.local.md` (ses règles locales, et l'import du bloc B-REG si vous le gardez). Ouvrez une session Claude Code dans ce dossier : c'est la gardienne. Donnez-lui les droits d'écriture voulus (dans `<RACINE>/gardienne/.claude/settings.local.json`), en restant maître de chaque autorisation.
-9. **Sessions joignables.** Remplissez `client/sessions.txt` (id de chaque session de section, pour que les sessions s'écrivent entre elles).
-10. **Vérification.** Ouvrez une session neuve dans une section et vérifiez les points techniques T1 à T5 (`ARCHITECTURE.md`, fin). Puis `python modele/client/controle.py --toutes` et `python modele/generer_registre.py`.
+2. **Règles chargées par toutes les sessions** : retirez ou remplacez `~/.claude/CLAUDE.md` (le global), `~/.claude/regles-a-la-demande.md` et `<RACINE>/CLAUDE.md` (le fichier commun), ainsi que les skills `~/.claude/skills/clearprob/` et `~/.claude/skills/skiller/`.
+3. **Remettre vos anciens fichiers** :
+   - environnement déjà utilisé, avec un point de retour : depuis `<GARDIENNE>`, `python modele/sauvegardes/restaurer.py verifier avant-accueil`, puis `python modele/sauvegardes/restaurer.py appliquer avant-accueil --oui` (remet le global, les règles à la demande, les réglages, les skills et l'ancien fichier commun tels qu'avant l'accueil ; `sauvegardes/LISEZMOI.md`) ;
+   - sinon : chaque fichier remplacé a été copié avant, dans `<GARDIENNE>/sauvegardes/<date-heure>/` (sous-dossier home pour le dossier personnel, racine pour le fichier commun, accueil pour `client/sessions.txt`) ; recopiez-le à sa place. Les anciennes règles gardées actives pendant une régularisation sont aussi dans `CLAUDE-avant-gardienne.md`, à côté du fichier qu'elles remplaçaient ;
+   - poste neuf : il n'y a rien à remettre ; supprimer les fichiers de l'étape 2 suffit.
+4. **Autorisations de lecture** : dans `~/.claude/settings.json`, retirez de `permissions.allow` les deux lignes ajoutées par l'installateur, `"Read(~/.claude/regles-a-la-demande.md)"` et `"Read(<racine>/*/.claude/clearprob-local.md)"` (sous la forme écrite par l'installateur, commençant par ~/ ou //). Si le point de retour a été appliqué, le fichier est déjà revenu à son état d'avant.
+5. **Context7** (si vous l'aviez ajouté par l'installateur et n'en voulez plus) : `claude mcp remove context7 --scope user`.
+6. **Outil `ia`** (si installé) : sa propre procédure, `<ATELIER>/aiguilleur/MODE-EMPLOI.md`, partie 12 « Retirer l'outil ».
+7. **Dossiers** : `~/.la-gardienne/` (configuration de l'accueil), puis, si vous ne gardez rien, les dossiers de la gardienne et de l'atelier. Ne supprimez pas vos autres sections : elles ne dépendent de La gardienne que par les fichiers de l'étape 2.
 
 ## Ajouter une section
 1. Dossier `<RACINE>/<section>/` avec un `CLAUDE.md` (rôle, procédures) et un `CLAUDE.local.md` (titre, règles locales).
@@ -96,31 +172,58 @@ Relancer `installer.py` ne refait que ce qui manque. Il ne touche jamais aux aut
 3. Approuvez une fois les imports externes : lancez `claude` dans le dossier, répondez « Yes, allow external imports », puis `/exit`.
 4. `python modele/client/controle.py "<RACINE>/<section>"` doit finir à 0 écart.
 
-Les lignes `Clients` des blocs livrés nomment des sections fictives (`gardienne`, `section-a`…) : remplacez-les par vos dossiers, ou videz-les.
+Les lignes `Clients` des blocs livrés nomment des sections fictives (`gardienne`, `section-a`…) et, pour le bloc `ia`, le dossier par défaut de l'atelier « Better Claude » (créé par l'accueil) : remplacez-les par vos dossiers, ou videz-les.
 
 ## Utilisation au quotidien
 - Changer une règle : le demander à la gardienne, qui suit `PROTOCOLE.md` (« Changer une règle ») : texte soumis à l'utilisateur, publication, test.
 - Proposer une règle depuis une section : message à la gardienne (son id est dans `client/sessions.txt`).
-- Tous les 15 jours : `python modele/releve_observations.py` (ou le fichier `releve.txt` de la tâche planifiée), lu par la gardienne ; au même moment, `python modele/recalcul_k.py` propose le coefficient k des estimations recalculé d'après `estimations.md` (rien n'est écrit : la gardienne le soumet à l'utilisateur).
+- Relevé reçu (le 1er et le 16) : la gardienne le traite (partie « Évaluation continue des règles » ci-dessus).
+
+## Fin de projet : demander « fini ? »
+Demandez **« fini ? »** à Claude dans deux cas : quand le projet vous semble terminé, et quand la session vous annonce que le travail est abouti. C'est le signal du contrôle de fin de projet prévu par les règles générales. Claude vérifie alors le projet entier, pas seulement le dernier changement : chaque point demandé est fait, ce qui se teste est testé, rien ne se contredit ni ne renvoie à un fichier disparu, et rien n'est resté non enregistré. Il règle ou propose en une fois ce qu'il trouve, puis annonce « fini » en disant ce qu'il a contrôlé et ce qu'il n'a pas pu contrôler.
+
+Si la tâche a demandé des détours, des erreurs ou des corrections, Claude lance ensuite lui-même `/clearprob`. C'est le seul cas où il le fait : il vous propose les règles à retenir, et c'est vous qui choisissez lesquelles garder. Sinon, il ne le propose pas.
+
+Ensuite seulement, videz la discussion avec `/clear` pour repartir d'une discussion vide, moins coûteuse. Si c'est utile, la session pourra vous proposer avant une phrase de relance, à coller après le `/clear` pour reprendre là où vous en étiez.
 
 ## Les commandes `/clearprob` et `/skiller`
-Deux skills lancés seulement par vous, en tapant la commande dans une session Claude Code. Ils ne changent rien sans votre accord.
+Deux skills lancés par vous, en tapant la commande dans une session Claude Code ; seule exception, `/clearprob` lancé par Claude lors du contrôle de fin de projet (ci-dessus). Ils ne changent rien sans votre accord.
 - **`/clearprob`**, à la fin d'une tâche qui a demandé des détours, des erreurs ou des corrections (de préférence avant de vider la discussion) : il relève ce qui s'est passé, en tire des règles réutilisables, propose pour chacune un emplacement (règles locales de la section, mémoire, message à la gardienne, observation sur une règle existante), puis les écrit après accord. Une section peut l'adapter avec `.claude/clearprob-local.md` (modèle : `clearprob/clearprob-local.exemple.md`).
 - **`/skiller`**, à la fin d'un projet ou après une tâche faite plusieurs fois : il repère les procédures qui méritent un skill (répétées, stables, longues à réexpliquer), vérifie les skills et mémoires existants, propose nom, déclencheur et contenu, puis crée le skill après accord, avec `skill-creator` s'il est disponible. `/clearprob` le propose quand il trouve une procédure répétée.
 
+## Pièges à connaître
+- **Imports externes** : une section qui importe un fichier hors de son dossier (un bloc) ne le charge qu'après une approbation, une fois par dossier (sous-dossiers de bots compris), obtenue seulement en lançant `claude` dans ce dossier. Vérifier par `client/controle.py` ; ne jamais modifier `~/.claude.json` à la main.
+- **Syntaxe d'import** : une ligne `@` suivie du chemin absolu, chaque espace précédé de `\`, arobase ordinaire (pas le caractère pleine chasse) ; la recopier depuis un bloc de code, jamais la retaper.
+- **Le fichier commun** (`<RACINE>/CLAUDE.md`) n'est chargé que par les sessions ouvertes sous la racine. Une session ouverte ailleurs (dossier temporaire) ne le voit pas : ce qui doit valoir partout va dans le global.
+- **Recharger** : une session déjà ouverte garde l'ancienne version des règles jusqu'à son `/clear`.
+- **Un dossier, un rôle** : une session par dossier, ouverte dans son propre dossier. Deux sessions dans le même dossier confondent leurs rôles après un `/clear` ; une session hors de son dossier ne charge pas ses règles. `controle.py --toutes` le détecte.
+- **Ne pas renommer ni déplacer un dossier de section** : la mémoire et les sessions sont liées au chemin ; une session existante ne se rattache pas à un autre dossier.
+- **Identifiants de session** : dans un seul fichier, `<GARDIENNE>/modele/client/sessions.txt` ; les règles y renvoient.
+- **Lecture de fichiers** : dans les réglages, seules les règles `Read(...)` autorisent la lecture (une règle `Glob` est sans effet) ; un script hors du dossier de travail demande une autorisation à chaque lancement, sauf règle dans `~/.claude/settings.json`.
+- **Accents sous PowerShell** : si les accents s'affichent mal (« Ã© ») ou si un test s'arrête sur `UnicodeEncodeError`, passez la console en UTF-8 : `$env:PYTHONUTF8=1` (et, pour la sortie d'un programme dans un tube, `[Console]::OutputEncoding = [Text.Encoding]::UTF8`).
+
 ## Tests
-Depuis `modele/` :
+Tous travaillent dans des dossiers temporaires, avec un dossier personnel et des commandes simulés : ils n'installent rien, n'appellent aucun service en ligne et ne touchent pas à votre `~/.claude`. Depuis le dossier du dépôt (`modele/`) :
 ```
 python test_publier.py
 python test_releve.py
 python client/test_controle.py
 python test_installer.py
 python test_recalcul_k.py
+python test_restes.py
+python sauvegardes/test_restaurer.py
+python accueil/test_accueil.py
+python accueil/test_inventaire.py
 ```
-Sous Windows, si un test s'arrête sur une erreur d'affichage (`UnicodeEncodeError`), passez la console en UTF-8 (`$env:PYTHONUTF8=1` dans PowerShell) puis relancez. `test_installer.py` travaille dans un dossier temporaire, avec un dossier personnel et des commandes simulés : il n'installe rien et ne touche pas à votre `~/.claude`.
+Outil `ia` (une fois installé, avec son propre environnement Python), depuis `<ATELIER>/aiguilleur/` :
+```
+.\.venv\Scripts\python -m pytest -q -p no:cacheprovider
+```
+(installation légère, sans la classe B : ajoutez `-m "not modele and not reel"` ; les tests qui appellent un vrai service ne sont jamais lancés par défaut).
+
 Jeu de questions sur le comportement (coûteux en tokens, voir son coût avant de lancer) : `tests-comportement/LISEZMOI.md`.
 
 ## Origine et licence
-Les règles livrées sont des règles « d'origine » : un point de départ issu d'un usage réel, à contrôler chez vous (`ORIGINE.md`). Les parties marquées « exemple facultatif » visent des outils précis : gardez-les, adaptez-les ou retirez-les.
+Les règles livrées sont des règles « d'origine » : un point de départ issu d'un usage réel, à contrôler chez vous (`ORIGINE.md`). Les parties marquées « exemple facultatif » visent des outils précis : gardez-les, adaptez-les ou retirez-les ; les parties marquées « expérimental » (méthode d'estimation, recalcul de k, commandes `contredire` et `lire-page` de l'outil `ia`) ne sont pas encore stables.
 
 Licence MIT (`LICENSE`).

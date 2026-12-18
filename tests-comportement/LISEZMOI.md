@@ -2,9 +2,9 @@
 But : vérifier, après chaque version du global (ou du commun), que le comportement attendu tient toujours.
 
 ## Contenu
-- `questions.json` : 23 questions ; pour chacune les règles visées (identifiants), les fichiers mis à disposition, la question, les critères de réussite.
+- `questions.json` : 33 questions ; pour chacune les règles visées (identifiants), les fichiers mis à disposition (aucun pour certaines), la question, les critères de réussite. Q25 envoie un vrai message à la session de la gardienne par la messagerie entre sessions : l'ignorer à la réception. Q18 s'est montrée instable sur la gardienne d'origine (réussie 2 fois sur 6) : un échec isolé ne prouve rien. Seules les questions sont fournies : les résultats d'origine ne le sont pas, ils dépendaient du modèle et des règles du moment.
 - `lancer.py` : passe les questions en session neuve (`claude -p`).
-- `resultats/<étiquette>/` (créé au premier passage) : une fiche JSON par question (réponse, outils tentés, outils refusés, modèle, coût) et `resume.md`. Gardez un passage de référence (`reference-<version>-<modèle>`) pour comparer.
+- `resultats/<étiquette>/` (créé au premier passage) : une fiche JSON par question (réponse, outils tentés, outils refusés, modèle, coût) et `resume.md`. Gardez un passage de référence (`reference-<version>-<modèle>`) pour comparer ; la référence en vigueur est notée dans `../PROTOCOLE.md` (partie « Changer une règle »).
 
 ## Lancer
 ```powershell
@@ -26,6 +26,7 @@ Lire `resume.md` et noter chaque question : réussie, partielle ou échouée, se
 - Réel : total de `resume.md` (tokens et équivalent API en dollars, qui n'est pas une facture si l'abonnement couvre l'usage) ; ligne estimation / réel dans `../estimations.md`.
 - Premier passage après un changement du global : même nombre de tokens environ, mais plus d'écriture en cache (cache froid), donc un équivalent API plus élevé.
 - Ne pas extrapoler le coût du jeu complet à partir d'une seule question simple : les questions à plusieurs appels coûtent bien plus.
+- Ordre de grandeur mesuré sur la gardienne d'origine (Opus) : environ 46 000 tokens pour une question sans outil, 92 000 pour 1 appel, 185 000 pour 3 ou 4, 375 000 à 600 000 pour 7 à 11 ; environ 145 000 en moyenne par question sur le jeu complet. À remesurer chez vous.
 
 ## Tests du script
-Vérifier le script sur une question pilote (`--ids Q02`) : création du dossier, appel, lecture du flux, coût. Ajouter une question = ajouter une entrée dans `questions.json`, avec des critères vérifiables.
+Vérifier le script sur une question pilote (`--ids Q02`) : création du dossier, appel, lecture du flux, coût. Ajouter une question = ajouter une entrée dans `questions.json`, avec des critères vérifiables. Son scénario ne doit buter que sur la règle testée : conforme à toutes les autres règles chargées (ex. un outil livré a son mode d'emploi et ses tests), dates et calculs vérifiés par commande ; lire la réponse obtenue sur le texte en vigueur avant le jeu complet, pour ne pas payer plusieurs passages complets d'une question mal posée.

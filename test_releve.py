@@ -40,13 +40,56 @@ with tempfile.TemporaryDirectory() as d:
         "note libre sans date\n"
         "- 13/12/2001 · S1 · pas d'identifiant ici\n", encoding="utf-8")
 
-    def lance(*options):
-        r = subprocess.run([sys.executable, str(Path(__file__).parent / "releve_observations.py"), "--modele", str(modele),
-                            "--date", "13/12/2001", *options], capture_output=True, text=True, encoding="utf-8")
-        return r.stdout, r.stderr
+    # Faux lanceurs de l'outil ia (le vrai n'est jamais appelé) : bilan au format réel du 18/12/2001
+    faux = T / "faux-ia"
+    faux.mkdir()
+    def faux_ia(nom, bilan=None, corps=None):
+        if bilan is not None:
+            (faux / f"{nom}.txt").write_text(bilan, encoding="utf-8")
+            corps = f'@type "{faux / (nom + ".txt")}"'
+        (faux / f"{nom}.cmd").write_text("@echo off\r\n" + corps + "\r\n", encoding="utf-8")
+        return faux / f"{nom}.cmd"
+    tete = "Bilan sur 15 jours : 40 appels.\n\nPar tâche : nom | appels | réussis | bascules | durée moyenne | utile / noté\n"
+    ia_normal = faux_ia("normal", tete +
+        "  classer | 7 | 5 | 5 | 140.6 s | 0 / 0\n"
+        "  contredire | 4 | 4 | 1 | 11.4 s | 1 / 1\n"
+        "  lire-page | 18 | 15 | 2 | 7.7 s | 13 / 19 | citations validées en moyenne : 88 %\n"
+        "Réponse du modèle : texte secret de la requête\n"
+        "\nPar modèle : nom | appels | réussis | échecs avant bascule | durée moyenne | utile / noté\n"
+        "  gemini-3.5-flash-lite | 48 | 48 | 3 | 26.8 s | 2 / 2 | citations validées en moyenne : 86 %\n"
+        "\nÉchecs : entree ×9, refus ×48\n")
+    ia_seuils = faux_ia("seuils", tete +
+        "  contredire | 25 | 25 | 0 | 9.0 s | 10 / 22\n"
+        "  lire-page | 30 | 30 | 0 | 7.0 s | 12 / 20\n")
+    ia_echec = faux_ia("echec", corps="echo erreur 1>&2\r\nexit /b 4")
+    ia_lent = faux_ia("lent", corps=f'"{sys.executable}" -c "import time; time.sleep(5)"')
 
-    out, err = lance("--jamais")
-    court, _ = lance()
+    def lance(*options, ia=ia_normal):
+        r = subprocess.run([sys.executable, str(Path(__file__).parent / "releve_observations.py"), "--modele", str(modele),
+                            "--date", "13/12/2001", "--ia", str(ia), "--ia-debut", "17/12/2001", *options], capture_output=True, text=True, encoding="utf-8")
+        return r.stdout, r.stderr, r.returncode
+
+    out, err, _ = lance("--jamais")
+    court, _, _ = lance()
+    seuil_out, _, _ = lance(ia=ia_seuils)
+    absent_out, _, absent_code = lance(ia=faux / "inexistant.cmd")
+    echec_out, _, echec_code = lance(ia=ia_echec)
+    sys.path.insert(0, str(Path(__file__).parent))
+    import releve_observations as R
+    debut = __import__("time").monotonic()
+    lent = R.partie_ia(ia_lent, delai=1)
+    lent_duree = __import__("time").monotonic() - debut
+    sans_lire = R.partie_ia(faux_ia("sans-lire", tete + "  contredire | 4 | 4 | 1 | 11.4 s | 1 / 1\n"))
+    # configuration de l'installation (lanceur de l'outil ia, date de mise en service) lue par LA_GARDIENNE_CONFIG
+    conf = T / "installation.json"
+    conf.write_text(__import__("json").dumps({"atelier": str(T / "atelier"), "ia_debut": "17/12/2001"}), encoding="utf-8")
+    conf_lue = subprocess.run([sys.executable, "-c", "import releve_observations as R; print(R.IA); print(R.IA_DEBUT)"],
+                              cwd=Path(__file__).parent, capture_output=True, text=True, encoding="utf-8",
+                              env=dict(__import__("os").environ, LA_GARDIENNE_CONFIG=str(conf))).stdout
+    # outil ia absent de l'installation (configuration sans « atelier ») : partie sautée, relevé réussi
+    sans_ia = subprocess.run([sys.executable, str(Path(__file__).parent / "releve_observations.py"), "--modele", str(modele),
+                              "--date", "13/12/2001"], capture_output=True, text=True, encoding="utf-8",
+                             env=dict(__import__("os").environ, LA_GARDIENNE_CONFIG=str(T / "absente.json")))
     ligne = lambda titre, texte=None: (texte or out).split(titre)[1].split("\n")[0]
     cas = {
         "compte local par section": "S1 · L-02=1" in out,
@@ -72,6 +115,26 @@ with tempfile.TemporaryDirectory() as d:
         "lignes non comprises signalées": "non comprises, à corriger dans observations.md (2)" in out
                                           and "  - note libre sans date" in out and "  - - 13/12/2001 · S1 · pas d'identifiant ici" in out,
         "sans --jamais : nombre seul": "(2) ; liste : option --jamais" in ligne("Jamais citées", court) and "B-X-01" not in court,
+        "ia : bilan normal repris": "Outil ia (ia bilan --depuis " in out and "cumul depuis le 17/12/2001" in out and "  classer | 7 | 5 | 5 | 140.6 s | 0 / 0" in out
+                                     and "gemini-3.5-flash-lite | 48" in out and "Échecs : entree ×9" in out,
+        "ia : ligne de contenu écartée": "texte secret" not in out and "(1 ligne(s) du bilan écartée(s)" in out,
+        "ia : rappel du seuil et butoir": "60 % d'usages notés utiles après 20 usages notés" in out and "17/03/2002" in out and "cumul depuis le 17/12/2001" in seuil_out,
+        "ia : moins de 20 usages": "contredire : 4 appels, 1 notés, 1 utiles (100 % utiles) → pas encore 20 usages" in out
+                                   and "lire-page : 18 appels, 19 notés, 13 utiles (68 % utiles) → pas encore 20 usages" in out,
+        "ia : sous le seuil": "contredire : 25 appels, 22 notés, 10 utiles (45 % utiles) → sous le seuil" in seuil_out,
+        "ia : seuil atteint (60 % pile)": "lire-page : 30 appels, 20 notés, 12 utiles (60 % utiles) → seuil atteint" in seuil_out,
+        "ia : tâche absente du bilan": any(l.startswith("  - lire-page : absente du bilan") for l in sans_lire),
+        "ia absent : ligne, relevé réussi": "Outil ia : bilan indisponible (lanceur absent" in absent_out and absent_code == 0
+                                            and "Règles CLEARprob à compléter" in absent_out,
+        "ia en échec : ligne, relevé réussi": "Outil ia : bilan indisponible (code de sortie 4)" in echec_out and echec_code == 0
+                                              and "Seuils d'utilité" not in echec_out,
+        "ia : configuration lue (atelier, mise en service)": str(T / "atelier" / "aiguilleur" / "ia.cmd") in conf_lue
+                                                             and "2001-12-17" in conf_lue,
+        "ia non installé : partie sautée, relevé réussi": sans_ia.returncode == 0 and "partie sautée" in sans_ia.stdout
+                                                          and "Règles CLEARprob à compléter" in sans_ia.stdout,
+        "ia : mise en service non configurée": "30 derniers jours" in sans_lire[0]
+                                               and any("90 jours après" in l for l in sans_lire),
+        "ia trop lent : arrêté au délai": lent == ["Outil ia : bilan indisponible (délai de 1 s dépassé)"] and lent_duree < 4,
     }
     for nom, ok in cas.items():
         print(f"{nom} : {'RÉUSSI' if ok else 'ÉCHOUÉ'}")

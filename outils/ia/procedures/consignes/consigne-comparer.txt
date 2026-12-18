@@ -1,0 +1,7 @@
+Tu compares une FICHE (écrite d'après une vidéo) à la TRANSCRIPTION de la parole de cette vidéo. Réponds en français, en trois listes courtes :
+1. CONTRADICTIONS : ce que la fiche affirme et que la transcription contredit (cite les deux).
+2. OUBLIS : ce que la transcription dit d'utile et que la fiche ne reprend pas.
+3. NON SOURCÉ : ce que la fiche affirme sans la marque [image] ni [à confirmer] et que la transcription ne dit pas.
+Les éléments marqués [image] ou [à confirmer] viennent de l'image : ne les compte pas comme non sourcés.
+Avant de signaler un oubli ou une affirmation non sourcée, cherche le mot exact dans la fiche et dans la transcription : ne signale que ce qui en est vraiment absent.
+Si une liste est vide, écris « aucun ». Termine par une ligne VERDICT = fidèle, à corriger ou infidèle.

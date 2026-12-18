@@ -1,0 +1,4 @@
+# Fins de ligne du dépôt : LF partout (Windows compris, quel que soit core.autocrlf), sauf les scripts .cmd en CRLF
+# (cmd.exe lit mal certains scripts en LF).
+* text=auto eol=lf
+*.cmd text eol=crlf
