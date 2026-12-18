@@ -119,6 +119,33 @@ def test_propre(base):
     verifier(all(os.path.exists(x) for x in pr), "propre : point de retour avec chemin inexistant")
 
 
+# ---------------------------------------------------------------- cas 2 bis : anciennes règles déplacées, doublons courts
+
+def test_anciennes_et_courtes(base):
+    """Ancien global et ancien commun gardés actifs dans les dossiers de règles (installation en environnement déjà
+    utilisé) : lus à leur nouvel emplacement. Règles courtes identiques : groupées en doublons."""
+    home = os.path.join(base, "anciennes")
+    racine = os.path.join(home, "Claude Code")
+    a, b = os.path.join(racine, "Alpha"), os.path.join(racine, "Beta")
+    ecrire(os.path.join(home, ".claude", "rules", "anciennes-regles-globales.md"),
+           "# Anciennes règles globales : temporaire\n\n- Ne rien supprimer sans mon accord.\n")
+    ecrire(os.path.join(racine, ".claude", "rules", "anciennes-regles-communes.md"),
+           "# Anciennes règles communes : temporaire\n\n- Tutoyer dans les comptes rendus du club.\n")
+    ecrire(os.path.join(a, "CLAUDE.md"), "# Alpha\n- Ne rien supprimer sans mon accord.\n- Secrets jamais ici.\n")
+    ecrire(os.path.join(b, "CLAUDE.md"), "# Beta\n- ne rien  supprimer sans mon accord.\n- Secrets jamais ici.\n")
+    i = lancer(home, [racine])
+    g = par_texte(i, "Ne rien supprimer") + par_texte(i, "ne rien  supprimer")
+    c = par_texte(i, "Tutoyer")
+    s = par_texte(i, "Secrets jamais")
+    verifier(c and c[0]["fichier"].endswith("anciennes-regles-communes.md") and c[0]["niveau"] == "commun?",
+             f"anciennes : ancien commun lu dans <racine>/.claude/rules {[(r['fichier'], r['niveau']) for r in c]}")
+    verifier(len(g) == 3 and len({r["groupe"] for r in g}) == 1 and g[0]["groupe"] != ""
+             and any(r["fichier"].endswith("anciennes-regles-globales.md") for r in g),
+             f"courtes : texte identique (casse, espaces) groupé, ancien global compris {[(r['fichier'], r['groupe']) for r in g]}")
+    verifier(len(s) == 2 and s[0]["groupe"] == s[1]["groupe"] != "" and s[0]["groupe"] != g[0]["groupe"],
+             f"courtes : deux mots identiques groupés à part {[r['groupe'] for r in s]}")
+
+
 # ---------------------------------------------------------------- cas 3 : existant désordonné
 
 def construire_desordre(base):
@@ -406,6 +433,7 @@ def main():
         test_unites()
         test_neuf(base)
         test_propre(base)
+        test_anciennes_et_courtes(base)
         home, racine, gardienne = test_desordre(base)
         test_historique(base)
         test_seuil(base)

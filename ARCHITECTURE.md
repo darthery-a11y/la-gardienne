@@ -6,7 +6,7 @@ Cadre du système tenu par la gardienne. Procédures en vigueur : `PROTOCOLE.md`
 - **Gardienne** : la section `<RACINE>/gardienne/` (`<GARDIENNE>`), seule à écrire les règles partagées. Ses sources sont dans `<GARDIENNE>/modele/` (ce dépôt).
 - **Module** : un ensemble de règles ou un skill tenu par la gardienne, avec sa fiche `MODULE.md`, son `DEPLOIEMENT.md` et son `suivi.md`.
 - **Atelier** : section facultative `<ATELIER>` (sous-dossier direct de `<RACINE>`), où se construisent les outils partagés ; créée par l'accueil seulement si l'utilisateur veut l'outil `ia`.
-- **Configuration de l'installation** : `~/.la-gardienne/installation.json`, hors dépôt (clés `racine`, `gardienne`, `atelier`, état des étapes de l'accueil, `ia_debut`, imports temporaires) ; lue par l'accueil, l'installateur, le relevé, l'inventaire et l'outil `ia` ; la variable `LA_GARDIENNE_CONFIG` désigne un autre fichier.
+- **Configuration de l'installation** : `~/.la-gardienne/installation.json`, hors dépôt (clés `racine`, `gardienne`, `atelier`, état des étapes de l'accueil, `ia_debut`, anciennes règles gardées actives) ; lue par l'accueil, l'installateur, le relevé, l'inventaire et l'outil `ia` ; la variable `LA_GARDIENNE_CONFIG` désigne un autre fichier.
 
 ## Principe
 Aucune copie chez les sections : elles **chargent** la source tenue par la gardienne, au lieu de la recevoir. Une seule source par règle ; une modification s'applique partout au prochain démarrage de session ou au prochain `/clear`.
@@ -60,7 +60,7 @@ Exemple livré : l'outil `ia` (IA gratuites en ligne), version générique dans 
 
 ### Installation et environnement déjà utilisé
 - Premier démarrage : une session ouverte dans le dossier du dépôt téléchargé suit `accueil/ACCUEIL.md` ; `accueil/accueil.py` fait les gestes répétables (chemins, copie du dépôt dans `<GARDIENNE>/modele/`, sections depuis `accueil/modeles/`, identifiants de session, clés, outil `ia`), toujours en mode essai d'abord ; `installer.py` installe les règles. L'utilisateur crée lui-même chaque session.
-- Environnement déjà utilisé : point de retour, puis anciennes règles gardées actives par une ligne d'import temporaire marquée, jusqu'à la fin de la régularisation (`accueil/REGULARISATION.md`, inventaire par `accueil/inventaire.py`). Une publication du global ou du commun efface cette ligne ; `accueil.py etat`, lancé au démarrage de la gardienne, signale l'import manquant et donne la commande qui le remet.
+- Environnement déjà utilisé : point de retour, puis anciennes règles gardées actives jusqu'à la fin de la régularisation (`accueil/REGULARISATION.md`, inventaire par `accueil/inventaire.py`), recopiées dans les dossiers de règles que Claude Code charge au démarrage de toute session : `~/.claude/rules/anciennes-regles-globales.md` et `<RACINE>/.claude/rules/anciennes-regles-communes.md`. Le global et le commun restent identiques à leur source : publication et contrôle fonctionnent normalement. `accueil.py etat`, lancé au démarrage de la gardienne, liste ces fichiers et signale un fichier disparu ; `accueil.py anciennes --retirer` les met de côté à la fin.
 
 ## Surveillance d'utilité des règles
 - Toute règle d'un module (global, commun, bloc) qui a nettement servi ou gêné, ou que l'utilisateur corrige, fait ajouter une ligne en fin de `observations.md` : date · section · identifiant · effet.

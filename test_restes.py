@@ -114,8 +114,9 @@ with tempfile.TemporaryDirectory() as d:
     ok = r2.returncode == 0 and "Résultat : 0 reste(s)" in r2.stdout
 reussis += ok
 print(f"{'RÉUSSI' if ok else 'ÉCHOUÉ'} : --gardienne (nouveau nom de --racine) accepté")
-cas("squelette : fichiers créés après coup (releve.txt, CLAUDE-avant-gardienne.md…) non signalés",
-    lambda gd, m: ajouter(m, "PROTOCOLE.md", "Sorties `releve.txt`, `controle.txt` ; copie `CLAUDE-avant-gardienne.md` ; "
+cas("squelette : fichiers créés après coup (releve.txt, anciennes-regles-globales.md…) non signalés",
+    lambda gd, m: ajouter(m, "PROTOCOLE.md", "Sorties `releve.txt`, `controle.txt` ; anciennes règles "
+                          "`~/.claude/rules/anciennes-regles-globales.md`, `C:/x/.claude/rules/anciennes-regles-communes.md` ; "
                           "archives `historique/` ; les `.md`.\n"),
     lambda c, s: c == 0 and "Résultat : 0 reste(s)" in s)
 print(f"Total : {reussis}/{total} réussis")

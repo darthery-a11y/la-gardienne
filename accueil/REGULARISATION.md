@@ -9,7 +9,7 @@ Partage des rôles :
 
 Notations : `<RACINE>` désigne le dossier des projets, `<GARDIENNE>` le dossier de la section de la gardienne (le dépôt est dans `<GARDIENNE>/modele/`) et `~` le dossier personnel. Les chemins réels sont dans `~/.la-gardienne/installation.json`.
 
-Point de départ attendu, posé par l'accueil (`ACCUEIL.md`) : l'ancien global (`~/.claude/CLAUDE.md`) et l'ancien commun (`<RACINE>/CLAUDE.md`) ont été sauvegardés. Leur contenu reste actif par une **ligne d'import temporaire marquée**, retirée seulement à l'étape 7. Tant qu'elle est là, le contrôle signale un écart : il est attendu.
+Point de départ attendu, posé par l'accueil (`ACCUEIL.md`) : l'ancien global (`~/.claude/CLAUDE.md`) et l'ancien commun (`<RACINE>/CLAUDE.md`) ont été sauvegardés. Leur contenu reste actif, recopié dans les dossiers de règles que Claude Code charge au démarrage de toute session : `~/.claude/rules/anciennes-regles-globales.md` et `<RACINE>/.claude/rules/anciennes-regles-communes.md` (imports relatifs réécrits en chemins absolus). Ces deux fichiers sont temporaires : retirés seulement à l'étape 7. Le global et le commun restent identiques à leur source : le contrôle n'a aucun écart à attendre, et les publications se font normalement pendant toute la régularisation.
 
 ## Règles de conduite (valent pour toutes les étapes)
 - Rien n'est supprimé, déplacé ni remplacé sans l'accord écrit de l'utilisateur, donné dans cette session pour une liste précise.
@@ -96,12 +96,12 @@ Ajouter le coût estimé et l'ordre proposé : projet pilote, puis les autres. A
 
 ## 7. Contrôle et fin
 Pour chaque projet régularisé, puis à la fin :
-- `python <GARDIENNE>/modele/client/controle.py --toutes` : aucun écart, sauf celui de la ligne d'import temporaire tant qu'elle est là ;
+- `python <GARDIENNE>/modele/client/controle.py --toutes` : aucun écart ;
 - `python <GARDIENNE>/modele/restes.py` : aucun renvoi cassé, aucun identifiant retiré, rien de non enregistré ;
 - le registre est régénéré (`python <GARDIENNE>/modele/generer_registre.py`), et les lignes `Clients` des blocs sont à jour ;
 - les identifiants des sessions sont dans `<GARDIENNE>/modele/client/sessions.txt`.
 
-Retrait des lignes d'import temporaires de l'ancien global et de l'ancien commun : seulement quand **toutes** leurs règles ont une destination écrite et vérifiée (grep chez la destination), et après l'accord de l'utilisateur. Puis relancer le contrôle, qui ne doit plus signaler d'écart, et faire un test en session neuve.
+Retrait des fichiers d'anciennes règles (ancien global, ancien commun) : seulement quand **toutes** leurs règles ont une destination écrite et vérifiée (grep chez la destination), et après l'accord de l'utilisateur : `python <GARDIENNE>/modele/accueil/accueil.py anciennes --retirer --essai`, puis `--oui` (déplacés dans `<GARDIENNE>/sauvegardes/<date-heure>/anciennes-regles/`, rien supprimé ; étape marquée faite). Puis relancer le contrôle et faire un test en session neuve : les anciennes règles ne sont plus citées.
 
 ## 8. Rien n'est supprimé sans accord
 - Les anciens fichiers restent dans la sauvegarde de l'accueil et dans le point de retour.

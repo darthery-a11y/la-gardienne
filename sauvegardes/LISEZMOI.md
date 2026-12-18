@@ -17,10 +17,11 @@ Noter dans ce fichier, pour chaque point en place : son nom, sa date, ce qu'il c
 Ne sont jamais couverts : les approbations d'imports externes dans `~/.claude.json` (jamais modifié à la main), les sessions et la barre latérale de l'application, les appels déjà faits à des services en ligne (irréversibles). `observations.md` et `estimations.md`, que d'autres sessions remplissent, ne sont jamais remis en arrière.
 
 ## Revenir en arrière
-1. Voir ce qui a changé, sans rien toucher : `python modele/sauvegardes/restaurer.py verifier <nom>`
+1. Voir ce qui a changé, sans rien toucher : `python modele/sauvegardes/restaurer.py verifier <nom>` (signale aussi les chemins trop longs pour Windows, plus de 259 caractères)
 2. Tout remettre : `python modele/sauvegardes/restaurer.py appliquer <nom> --oui`
+   - tout ou rien : un chemin trop long, ou un marqueur git illisible, arrête avant le premier changement, avec le chemin en cause ;
    - fichiers modifiés ou disparus : remis ;
-   - fichiers ajoutés depuis dans les dossiers couverts : **déplacés** dans `<nom>/mis-de-cote-<date>/`, jamais supprimés ;
+   - fichiers ajoutés depuis dans les dossiers couverts : **déplacés** dans `<nom>/mis-de-cote-<date>/`, jamais supprimés, rangés à plat (numéro et nom), avec leur emplacement d'origine dans `liste.tsv` du même dossier ;
    - `modele/` : fichiers remis au marqueur et fichiers ajoutés retirés, enregistré par un commit (l'historique garde tout).
 3. Ensuite : `python modele/client/controle.py --toutes`, puis `python modele/generer_registre.py`. Une session déjà ouverte garde les anciennes règles jusqu'à son `/clear`.
 

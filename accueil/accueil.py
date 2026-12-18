@@ -24,12 +24,15 @@ Usage (depuis le dossier du dépôt, ou <gardienne>/modele une fois le dépôt p
                                                      (NOM : gemini, groq, cloudflare-compte, cloudflare-jeton,
                                                      ou cloudflare pour les deux) ; à lancer dans un vrai terminal
   python accueil/accueil.py tester SERVICE           appel de vérification sans dépense (gemini, groq, cloudflare)
-  python accueil/accueil.py imports [--retirer | --remettre]
-                                                     imports temporaires des anciennes règles (environnement existant)
+  python accueil/accueil.py anciennes [--retirer]     anciennes règles gardées actives pendant la régularisation
+                                                     (environnement existant) ; --retirer : fin de la régularisation
+  python accueil/accueil.py retirer-atelier          atelier sans outil ia : retiré de la configuration et du bloc ia
+                                                     (dossier gardé, rien supprimé)
   python accueil/accueil.py marquer ETAPE fait|refuse|a-faire [--note TEXTE]
   python accueil/accueil.py fin                      récapitulatif ; marque l'accueil fini
 Options communes : --essai (montre sans rien faire), --oui (accord déjà donné), --home DIR (dossier personnel,
-pour les tests). Configuration : ~/.la-gardienne/installation.json (ou fichier nommé par LA_GARDIENNE_CONFIG).
+pour les tests ; autre que le vrai : generer_registre.py et les commandes de contrôle données
+reçoivent les fichiers de ce dossier, jamais ceux du vrai poste). Configuration : ~/.la-gardienne/installation.json (ou fichier nommé par LA_GARDIENNE_CONFIG).
 Coffre d'essai : avec --home (autre que le vrai dossier personnel), LA_GARDIENNE_CONFIG ou LA_GARDIENNE_COFFRE=faux,
 comptes, cle et tester n'ouvrent jamais le vrai coffre d'identifiants : ils utilisent un faux coffre (fichier
 coffre-essai.json à côté de la configuration) et tester n'appelle aucun service. LA_GARDIENNE_COFFRE=vrai rend le
@@ -52,7 +55,7 @@ from pathlib import Path
 ICI = Path(__file__).resolve().parent
 DEPOT = ICI.parent
 sys.path.insert(0, str(DEPOT))
-import installer  # noqa: E402  (configuration et import temporaire partagés)
+import installer  # noqa: E402  (configuration, anciennes règles et options d'essai partagées)
 
 SERVICE_COFFRE = "ia-gratuites"  # interface fixe avec l'outil ia
 NOMS_COFFRE = ("gemini", "groq", "cloudflare-compte", "cloudflare-jeton")
@@ -205,7 +208,7 @@ class Systeme:
         self.coffre_essai = Path(coffre_essai) if coffre_essai else None
 
     def confirmer(self, question):
-        if not sys.stdin.isatty():
+        if not self.terminal():
             print("(pas de réponse possible ici : refusé ; relancer avec --oui après l'accord de l'utilisateur)")
             return False
         try:
@@ -214,7 +217,12 @@ class Systeme:
             return False
 
     def terminal(self):
-        return sys.stdin.isatty()
+        """Vrai terminal : entrée ET sortie de console. L'entrée seule ne suffit pas : le périphérique nul de Windows,
+        entrée des commandes lancées par Claude, répond « terminal » à isatty() ; la sortie, elle, y est redirigée."""
+        try:
+            return sys.stdin.isatty() and sys.stdout.isatty()
+        except (AttributeError, ValueError):
+            return False
 
     def saisie_masquee(self, invite):
         import getpass
@@ -386,26 +394,20 @@ class Accueil:
             auto = (Path(self.cfg["atelier"]) / DOSSIER_IA / ".venv").is_dir()
         return ("fait", "", "constaté") if auto else ("a-faire", "", "")
 
-    def imports_temporaires(self):
-        """Fichiers chargés qui portent encore la ligne d'import temporaire des anciennes règles."""
-        cibles = [self.home / ".claude" / "CLAUDE.md"]
-        if self.cfg.get("racine"):
-            cibles.append(Path(self.cfg["racine"]) / "CLAUDE.md")
-        res = []
-        for c in cibles:
-            if c.exists() and installer.import_present(c.read_bytes().decode("utf-8", errors="replace")):
-                res.append(c)
-        return res
+    def anciennes_regles(self):
+        """[(fichier des anciennes règles, fichier qu'il remplaçait)] notés dans la configuration par installer.py."""
+        return [(Path(x["fichier"]), x.get("remplace", "?")) for x in self.cfg.get("anciennes_regles", [])
+                if x.get("fichier")]
 
-    def imports_manquants(self):
-        """Imports temporaires notés dans la configuration mais absents de leur fichier, tant que la régularisation
-        n'est pas finie (cas type : publier_module.py a recopié le global ou le commun et effacé la ligne)."""
-        if self.statut("regularisation")[0] in ("fait", "refuse", "sans-objet"):
+    def regularisation_en_cours(self):
+        return self.statut("regularisation")[0] not in ("fait", "refuse", "sans-objet")
+
+    def anciennes_absentes(self):
+        """Fichiers d'anciennes règles notés mais absents tant que la régularisation dure : ces règles ne sont
+        plus chargées (fichier déplacé ou supprimé hors de l'accueil)."""
+        if not self.regularisation_en_cours():
             return []
-        presents = set(map(str, self.imports_temporaires()))
-        return [x["fichier"] for x in self.cfg.get("imports_temporaires", [])
-                if x.get("fichier") and x["fichier"] not in presents and x.get("ancien")
-                and Path(x["ancien"]).exists() and Path(x["fichier"]).exists()]
+        return [f for f, _ in self.anciennes_regles() if not f.exists()]
 
     def etat(self):
         print(f"Installation de La gardienne : état (configuration : {self.config}"
@@ -421,18 +423,16 @@ class Accueil:
             print(f"  [{libelle}{' ' + date if date else ''}] {intitule}{' — ' + note if note else ''}")
             if st == "a-faire" and prochaine is None:
                 prochaine = (etape, intitule, partie)
-        imports = self.imports_temporaires()
-        for c in imports:
-            print(f"Import temporaire des anciennes règles présent : {c} (retiré à la fin de la régularisation)")
-        manquants = self.imports_manquants()
-        for c in manquants:
-            print(f"ALERTE Import temporaire des anciennes règles MANQUANT : {c} — les anciennes règles ne sont plus "
-                  "chargées (ligne effacée, sans doute par une publication du global ou du commun).")
-        if manquants:
-            print(f"Commande qui le remet : {self.commande('imports --remettre --essai')}  puis  "
-                  f"{self.commande('imports --remettre --oui')}")
+        presentes = [f for f, _ in self.anciennes_regles() if f.exists()] if self.regularisation_en_cours() else []
+        for f in presentes:
+            print(f"Anciennes règles gardées actives : {f} (temporaire, retiré à la fin de la régularisation)")
+        absentes = self.anciennes_absentes()
+        for f in absentes:
+            print(f"ALERTE Anciennes règles ABSENTES : {f} — elles ne sont plus chargées. Le remettre depuis "
+                  f"<gardienne>/sauvegardes/ (copie de l'ancien fichier) ou le point de retour, avant de continuer "
+                  "la régularisation.")
         if prochaine is None:
-            print("\nInstallation finie." + (" Régularisation : voir les imports temporaires ci-dessus." if imports else ""))
+            print("\nInstallation finie." + (" Régularisation : anciennes règles ci-dessus." if presentes else ""))
             return 0
         etape, intitule, partie = prochaine
         print(f"\nProchaine étape : {intitule} — accueil/ACCUEIL.md, partie {partie}")
@@ -443,7 +443,8 @@ class Accueil:
             "regles": f'python "{(self.modele() or self.depot) / "installer.py"}" --essai --sans taches',
             "sections": self.commande("sections --essai"),
             "sessions": self.commande("session <dossier> <id> --essai"),
-            "imports": f'python "{(self.modele() or self.depot) / "client" / "controle.py"}" --toutes',
+            "imports": f'python "{(self.modele() or self.depot) / "client" / "controle.py"}" --toutes'
+                       + "".join(f' "{x}"' for x in installer.args_controle(self.home)),
             "evaluation": f'python "{(self.modele() or self.depot) / "installer.py"}" --seulement taches --essai',
             "comptes": self.commande_coffre("comptes"),
             "ia": self.commande("ia --essai"),
@@ -466,6 +467,9 @@ class Accueil:
         g = claude / "CLAUDE.md"
         if g.exists() and g.read_bytes().strip():
             constats.append(f"règles globales présentes : {g}")
+        regles = claude / "rules"
+        if regles.is_dir() and any(regles.glob("*.md")):
+            constats.append(f"règles globales en fichiers séparés : {regles}")
         skills = claude / "skills"
         if skills.is_dir():
             noms = sorted(p.name for p in skills.iterdir() if p.is_dir())
@@ -506,8 +510,9 @@ class Accueil:
         for c in constats:
             print(f"  - {c}")
         if mode == "existant":
-            print("Rien n'est perdu : anciennes règles sauvegardées et gardées actives par un import temporaire, puis "
-                  "inventaire et plan de régularisation (accueil/REGULARISATION.md), après l'accueil.")
+            print("Rien n'est perdu : anciennes règles sauvegardées et gardées actives (dossiers de règles chargés "
+                  "par Claude Code), puis inventaire et plan de régularisation (accueil/REGULARISATION.md), après "
+                  "l'accueil.")
         return 0
 
     # --- chemins -----------------------------------------------------------------------------------------
@@ -642,12 +647,13 @@ class Accueil:
                   "de retour et la restauration.")
             git = self.trouver_git()
         if not deja:
-            if not self.accord(f"Copier le dépôt dans {m}"):
-                return 0 if self.essai else 1
-            shutil.copytree(self.depot, m, dirs_exist_ok=True,
-                            ignore=shutil.ignore_patterns("__pycache__", ".venv", ".pytest_cache"))
-            self.dire("FAIT", f"dépôt copié dans {m}")
-        if sans_git and (git or self.essai):
+            if self.accord(f"Copier le dépôt dans {m}"):
+                shutil.copytree(self.depot, m, dirs_exist_ok=True,
+                                ignore=shutil.ignore_patterns("__pycache__", ".venv", ".pytest_cache"))
+                self.dire("FAIT", f"dépôt copié dans {m}")
+            elif not self.essai:
+                return 1
+        if sans_git and (git or self.essai):  # en essai : la deuxième action est montrée aussi
             if not self.accord(f"Créer l'historique git de {m} (git init, premier commit « {self.COMMIT_ZIP} »)"):
                 return 0 if self.essai else 1
             self.creer_historique(git, m)
@@ -685,10 +691,14 @@ class Accueil:
         candidats = [claude / "CLAUDE.md", claude / "regles-a-la-demande.md", claude / "settings.json",
                      claude / "skills", Path(self.cfg["racine"]) / "CLAUDE.md"]
         sources = [c for c in candidats if c.exists()]
+        # Fichiers des anciennes règles créés ensuite par installer.py : notés absents, pour qu'un retour en arrière
+        # les mette de côté (sinon les anciennes règles seraient chargées deux fois).
+        bases = {"home": self.home, "racine": Path(self.cfg["racine"])}
+        sources += [bases[b] / rel for b, rel, _ in installer.ANCIENS.values() if not (bases[b] / rel).exists()]
         liste = g / "sauvegardes" / f"sources-{self.POINT}.txt"
         print(f"Point de retour « {self.POINT} » : marqueur git sur {m}, copie de {len(sources)} élément(s) :")
         for c in sources:
-            print(f"  {c}")
+            print(f"  {c}" + ("" if c.exists() else " (absent : noté, mis de côté en cas de retour en arrière)"))
         print(f"  liste : {liste}\n  retour en arrière : python modele/sauvegardes/restaurer.py appliquer "
               f"{self.POINT} --oui (depuis {g})")
         if not self.accord("Créer le point de retour"):
@@ -786,6 +796,12 @@ class Accueil:
     def cmd_session(self, section, ident, nom):
         self.exiger_config()
         racine = Path(self.cfg["racine"])
+        p = Path(section).expanduser()
+        if p.is_absolute():  # chemin complet accepté s'il est sous la racine
+            try:
+                section = p.resolve().relative_to(racine.resolve()).as_posix()
+            except ValueError:
+                raise Arret(f"« {p} » n'est pas sous la racine {racine} : donner le dossier d'une section.")
         section = section.replace("\\", "/").strip("/")
         if not re.fullmatch(r"[^/·]+(/[^/·]+)?", section) or not (racine / section).is_dir():
             raise Arret(f"« {section} » n'est pas un dossier de section sous {racine} (nom du dossier, ou "
@@ -837,8 +853,8 @@ class Accueil:
         script = m / "generer_registre.py"
         fichiers = ["client/sessions.txt"]
         if script.exists():
-            # approbations des imports lues par generer_registre.py dans le dossier personnel du système
-            code, out = self.s.lancer([self.s.python(), str(script)], cwd=str(m))
+            # approbations des imports : celles du dossier personnel donné (simulé en essai, jamais le vrai)
+            code, out = self.s.lancer([self.s.python(), str(script), *installer.args_registre(self.home)], cwd=str(m))
             if code == 0:
                 fichiers.append("REGISTRE.md")
             else:
@@ -1044,6 +1060,7 @@ class Accueil:
         print(out.strip()[-1500:])
         if code != 0:
             self.dire("ÉCHEC", f"« ia etat » : code {code} ; voir {dest / 'MODE-EMPLOI.md'}")
+            self.proposer_retrait_atelier()
             return 1
         self.dire("OK", "« ia etat » répond")
         if not self.cfg.get("ia_debut"):  # date de mise en service, lue par le relevé
@@ -1051,38 +1068,116 @@ class Accueil:
         self.marquer("ia", note="classe B comprise" if classe_b else "classe A")
         return 0
 
-    # --- imports temporaires -----------------------------------------------------------------------------
-    def cmd_imports(self, retirer, remettre):
-        notes = {x.get("fichier"): x.get("ancien") for x in self.cfg.get("imports_temporaires", [])}
-        presents = set(map(str, self.imports_temporaires()))
-        if not notes and not presents:
-            print("Aucun import temporaire d'anciennes règles.")
+    # --- anciennes règles (environnement déjà utilisé) --------------------------------------------------
+    def cmd_anciennes(self, retirer):
+        """Liste les fichiers des anciennes règles ; --retirer (fin de la régularisation) les déplace dans
+        <gardienne>/sauvegardes/<date-heure>/anciennes-regles/ : plus chargés, rien supprimé."""
+        anciennes = self.anciennes_regles()
+        if not anciennes:
+            print("Aucune ancienne règle gardée active (environnement neuf, ou --sans ancien à l'installation).")
             return 0
-        for f in sorted(set(notes) | presents):
-            print(f"{f} : import {'présent' if f in presents else 'absent'} ; ancien contenu : {notes.get(f, '?')}")
-        if retirer:
-            cibles = sorted(presents)
-            if not cibles:
-                return 0
-            print("Retirer l'import rend inactives les anciennes règles : à faire seulement quand chacune a reçu "
-                  "sa destination (REGULARISATION.md). Les copies d'ancien contenu sont gardées.")
-            if not self.accord(f"Retirer la ligne d'import temporaire de {len(cibles)} fichier(s)"):
-                return 0 if self.essai else 1
-            for f in cibles:
-                self.sauvegarder(f)
-                self.ecrire(f, installer.retirer_import(Path(f).read_bytes().decode("utf-8")))
-                self.dire("FAIT", f"import retiré : {f}")
-            self.marquer("regularisation", note="imports temporaires retirés")
-        elif remettre:
-            cibles = [f for f in notes if f not in presents and notes[f] and Path(notes[f]).exists() and Path(f).exists()]
-            if not cibles:
-                self.dire("OK", "rien à remettre")
-                return 0
-            if not self.accord(f"Remettre la ligne d'import temporaire dans {len(cibles)} fichier(s)"):
-                return 0 if self.essai else 1
-            for f in cibles:
-                self.ecrire(f, installer.ajouter_import(Path(f).read_bytes().decode("utf-8"), Path(notes[f])))
-                self.dire("FAIT", f"import remis : {f}")
+        for f, remplace in anciennes:
+            print(f"{f} : {'présent (chargé par Claude Code)' if f.exists() else 'absent'} ; remplaçait {remplace}")
+        if not retirer:
+            return 0
+        cibles = [f for f, _ in anciennes if f.exists()]
+        print("Retirer ces fichiers rend inactives les anciennes règles : à faire seulement quand chacune a reçu sa "
+              "destination (REGULARISATION.md). Ils sont déplacés dans les sauvegardes, pas supprimés.")
+        base = Path(self.cfg["gardienne"]) if self.cfg.get("gardienne") else self.config.parent
+        dest = base / "sauvegardes" / self.horodatage / "anciennes-regles"
+        if cibles and not self.accord(f"Déplacer {len(cibles)} fichier(s) d'anciennes règles dans {dest}"):
+            return 0 if self.essai else 1
+        if self.essai:
+            return 0
+        for f in cibles:
+            dest.mkdir(parents=True, exist_ok=True)
+            cible = dest / f.name
+            shutil.move(str(f), str(cible))
+            self.dire("FAIT", f"{f} → {cible}")
+        self.marquer("regularisation", note="anciennes règles retirées des dossiers de règles")
+        return 0
+
+    # --- atelier sans outil ia --------------------------------------------------------------------------
+    def proposer_retrait_atelier(self):
+        if not self.cfg.get("atelier"):
+            return
+        print("Sans l'outil ia, l'atelier laisse des renvois vers un outil absent (contrôle, restes). Proposer à "
+              "l'utilisateur de le retirer de la configuration et du bloc ia (dossier gardé, rien supprimé) : "
+              + self.commande("retirer-atelier --essai") + "  puis  " + self.commande("retirer-atelier --oui"))
+
+    def cmd_retirer_atelier(self):
+        self.exiger_config()
+        a = self.chemin("atelier")
+        if not a:
+            self.dire("OK", "pas d'atelier dans la configuration")
+            return 0
+        if (a / DOSSIER_IA / ".venv").is_dir():
+            raise Arret(f"l'outil ia est installé ({a / DOSSIER_IA}) : l'atelier est en service, rien n'est retiré.")
+        m = self.modele()
+        changes = {}
+        # 1. Chemin de l'atelier remis générique (<ATELIER>) là où installer.py l'avait écrit.
+        pa = a.as_posix()
+        for f in sorted(m.rglob("*")):
+            rel = f.relative_to(m).as_posix()
+            if (not f.is_file() or f.suffix not in (".md", ".txt") or rel in installer.NON_REMPLACES
+                    or rel.startswith(".git/") or rel.startswith(installer.NON_REMPLACES_DOSSIERS)):
+                continue
+            texte = f.read_bytes().decode("utf-8")
+            if pa in texte:
+                changes[f] = texte.replace(pa, "<ATELIER>")
+        # 2. Atelier retiré de la ligne « Clients : » du bloc ia.
+        bloc = m / "blocs" / "ia.md"
+        if bloc.exists():
+            texte = changes.get(bloc) or bloc.read_bytes().decode("utf-8")
+            lignes = texte.split("\n")
+            for i, l in enumerate(lignes):
+                if l.startswith("Clients :"):
+                    noms = [n.strip() for n in l.rstrip("\r")[len("Clients :"):].split(",") if n.strip()]
+                    gardes = [n for n in noms if re.sub(r"\s*\(.*?\)", "", n).strip() != a.name]
+                    if gardes != noms:
+                        lignes[i] = "Clients : " + (", ".join(gardes) or "aucun") + ("\r" if l.endswith("\r") else "")
+                    break
+            if "\n".join(lignes) != bloc.read_bytes().decode("utf-8"):
+                changes[bloc] = "\n".join(lignes)
+        # 3. Import du bloc ia retiré du CLAUDE.local.md de l'atelier (le bloc ne le nomme plus).
+        local = a / "CLAUDE.local.md"
+        ligne_bloc = installer.ligne_import(m / "blocs" / "ia.md")
+        nouveau_local = None
+        if local.exists():
+            texte = local.read_bytes().decode("utf-8")
+            garde = [l for l in texte.split("\n") if l.rstrip("\r") != ligne_bloc]
+            if len(garde) != len(texte.split("\n")):
+                nouveau_local = "\n".join(garde)
+        print(f"Atelier : {a} (dossier gardé tel quel, rien supprimé)")
+        print(f"  configuration : clé « atelier » retirée ({self.config})")
+        for f in changes:
+            print(f"  {f} : " + ("atelier retiré de la ligne « Clients : »" if f == bloc and pa not in
+                                 f.read_bytes().decode("utf-8") else "chemin de l'atelier remis en <ATELIER>"))
+        if nouveau_local is not None:
+            print(f"  {local} : import du bloc ia retiré (après sauvegarde)")
+        git = self.s.trouver("git") if (m / ".git").exists() else None
+        if changes and git:
+            print("  puis : ces fichiers du dépôt enregistrés dans l'historique git de la gardienne (commit)")
+        if not self.accord("Retirer l'atelier de la configuration et du bloc ia"):
+            return 0 if self.essai else 1
+        for f, texte in changes.items():
+            self.ecrire(f, texte)
+        if nouveau_local is not None:
+            self.sauvegarder(local)
+            self.ecrire(local, nouveau_local)
+        if changes and git:
+            rels = [f.relative_to(m).as_posix() for f in changes]
+            code, out = self.s.lancer([git, "-C", str(m), "add", "--", *rels])
+            if code == 0:
+                code, out = self.s.lancer([git, "-C", str(m), "-c", "user.name=La gardienne", "-c",
+                                           "user.email=gardienne@local", "commit", "-q", "-m",
+                                           "Atelier retiré (outil ia non installé)", "--", *rels])
+            self.dire("FAIT" if code == 0 else "ÉCART", "commit" + ("" if code == 0 else " : " + out.strip()[-300:]))
+        self.cfg.pop("atelier", None)
+        self.cfg.pop("ia_debut", None)
+        self.enregistrer()
+        self.dire("FAIT", "atelier retiré de la configuration : outil ia et comptes sans objet. Pour le remettre "
+                          "plus tard : commande chemins avec --atelier, installer.py, puis ia.")
         return 0
 
     # --- marquer, fin ------------------------------------------------------------------------------------
@@ -1098,6 +1193,8 @@ class Accueil:
         else:
             self.marquer(etape, statut, note)
         self.dire("FAIT", f"{etape} : {statut}")
+        if etape == "ia" and statut == "refuse":
+            self.proposer_retrait_atelier()
         return 0
 
     def cmd_fin(self):
@@ -1116,7 +1213,7 @@ class Accueil:
         reg = self.statut("regularisation")[0]
         if reg == "a-faire":
             print("Ensuite : régularisation des anciennes règles par la gardienne (accueil/REGULARISATION.md) ; "
-                  "imports temporaires actifs jusque-là.")
+                  "anciennes règles gardées actives jusque-là.")
         if groupes["a-faire"]:
             print("\nAccueil non fini : traiter ou marquer refusées les étapes « à faire » (commande marquer).")
             return 1
@@ -1160,10 +1257,9 @@ def main(argv=None, sys_=None):
     t.add_argument("service")
     i = sp.add_parser("ia", parents=[commun])
     i.add_argument("--classe-b", action="store_true")
-    im = sp.add_parser("imports", parents=[commun])
-    g = im.add_mutually_exclusive_group()
-    g.add_argument("--retirer", action="store_true")
-    g.add_argument("--remettre", action="store_true")
+    an = sp.add_parser("anciennes", parents=[commun])
+    an.add_argument("--retirer", action="store_true")
+    sp.add_parser("retirer-atelier", parents=[commun])
     m = sp.add_parser("marquer", parents=[commun])
     m.add_argument("etape")
     m.add_argument("statut", choices=["fait", "refuse", "a-faire"])
@@ -1186,12 +1282,15 @@ def main(argv=None, sys_=None):
             "cle": lambda: acc.cmd_cle(a.nom),
             "tester": lambda: acc.cmd_tester(a.service),
             "ia": lambda: acc.cmd_ia(a.classe_b),
-            "imports": lambda: acc.cmd_imports(a.retirer, a.remettre),
+            "anciennes": lambda: acc.cmd_anciennes(a.retirer),
+            "retirer-atelier": lambda: acc.cmd_retirer_atelier(),
             "marquer": lambda: acc.cmd_marquer(a.etape, a.statut, a.note),
             "fin": lambda: acc.cmd_fin(),
         }[a.commande]()
     except Arret as e:
         print(f"ARRÊT  {e}")
+        if a.commande == "ia" and not a.essai:  # installation de l'outil en échec
+            acc.proposer_retrait_atelier()
         return 1
 
 

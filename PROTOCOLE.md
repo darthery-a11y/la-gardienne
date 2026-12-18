@@ -46,7 +46,7 @@ Cadre et choix de conception : `ARCHITECTURE.md`. État des sections : `REGISTRE
 
 ## Installation et régularisation
 - Démarrage de la gardienne : `python modele/accueil/accueil.py etat`. Accueil non fini → `accueil/ACCUEIL.md` à l'étape indiquée.
-- Environnement déjà utilisé : `accueil/REGULARISATION.md`. Tant qu'elle dure, après chaque publication du global ou du commun : `python modele/accueil/accueil.py imports --remettre --oui` (la publication efface la ligne d'import temporaire) ; `etat` signale un import « MANQUANT ». Fin : `imports --retirer`, après l'accord de l'utilisateur sur la destination de chaque ancienne règle.
+- Environnement déjà utilisé : `accueil/REGULARISATION.md`. Tant qu'elle dure, les anciennes règles restent chargées depuis `~/.claude/rules/anciennes-regles-globales.md` et `<RACINE>/.claude/rules/anciennes-regles-communes.md` ; les publications du global et du commun se font normalement ; `etat` signale un de ces fichiers disparu. Fin : `python modele/accueil/accueil.py anciennes --retirer`, après l'accord de l'utilisateur sur la destination de chaque ancienne règle.
 
 ## Messages
 - Syntaxe sensible (import `@`, chemin) dans un message → bloc de code, et demander de vérifier les caractères à l'installation ; jamais un fichier par le texte du message.

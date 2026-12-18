@@ -28,6 +28,7 @@ from datetime import date
 
 MODELE = pathlib.Path(__file__).resolve().parent
 HOME = pathlib.Path.home()
+APPROBATIONS = ".claude.json"  # approbations des imports : fichier de Claude Code, dans le dossier personnel
 RACINE = MODELE.parent.parent  # dossier des sections : <RACINE>/<gardienne>/modele/
 
 # module -> (dossier dans modele/, [(source relative au dossier, copie relative à home ou racine)])
@@ -155,7 +156,12 @@ def main(argv=None):
         touches.append(dossier / "MODULE.md")
 
     if not a.sans_controle:
-        for cmd in (["client/controle.py", "--toutes"], ["generer_registre.py"]):
+        # dossier personnel simulé (--home autre que le vrai) : rien n'est lu du vrai poste
+        simule = a.home.resolve() != HOME.resolve()
+        approbations = ["--claude-json", str(a.home / APPROBATIONS)] if simule else []
+        poste = ["--home", str(a.home), "--sessions-dir", str(a.home / "AppData" / "Local" / "Claude-Data")]
+        for cmd in (["client/controle.py", "--toutes", *approbations, *(poste if simule else [])],
+                    ["generer_registre.py", *approbations]):
             etape("python " + " ".join(cmd))
             if not a.dry_run:
                 r = subprocess.run([sys.executable, str(a.modele / cmd[0]), *cmd[1:]])

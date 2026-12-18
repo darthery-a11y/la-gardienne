@@ -360,37 +360,44 @@ def cas_existant(T):
             and str(home / ".claude" / "CLAUDE.md") in liste.read_text(encoding="utf-8")
             and str(racine / "CLAUDE.md") in liste.read_text(encoding="utf-8")
             and cfg_de(home)["etapes"]["retour"]["statut"] == "fait", out)
+    ancien_g = home / ".claude" / "rules" / "anciennes-regles-globales.md"
+    ancien_c = racine / ".claude" / "rules" / "anciennes-regles-communes.md"
+    verifie("point de retour : fichiers des anciennes règles notés (absents), pour être mis de côté au retour",
+            str(ancien_g) in liste.read_text(encoding="utf-8") and str(ancien_c) in liste.read_text(encoding="utf-8"))
     code, out, _ = installer_lance(modele, home, "--oui", "--sans", "taches")
     g = (home / ".claude" / "CLAUDE.md").read_text(encoding="utf-8")
-    verifie("existant : ancien global gardé actif par import temporaire", code == 0 and installer.import_present(g)
-            and (home / ".claude" / installer.NOM_ANCIEN).read_text(encoding="utf-8") == "# mes règles\n"
-            and len(cfg_de(home)["imports_temporaires"]) == 2, out)
+    verifie("existant : ancien global gardé actif dans ~/.claude/rules, global identique à sa source", code == 0
+            and g == "# global\n" and ancien_g.read_text(encoding="utf-8").endswith("\n\n# mes règles\n")
+            and ancien_c.exists() and len(cfg_de(home)["anciennes_regles"]) == 2, out)
     code, out = lancer(modele, home, Simu(), "etat")
-    verifie("etat : comptes et ia sans objet, import signalé", "[sans objet] Comptes" in out
-            and "[sans objet] Outil ia" in out and "Import temporaire des anciennes règles présent" in out, out)
-    # Publication du global pendant la régularisation : la ligne disparaît, puis est remise.
+    verifie("etat : comptes et ia sans objet, anciennes règles signalées", "[sans objet] Comptes" in out
+            and "[sans objet] Outil ia" in out and f"Anciennes règles gardées actives : {ancien_g}" in out
+            and "ABSENTES" not in out, out)
+    # Publication du global pendant la régularisation : le global change, les anciennes règles restent chargées.
     (home / ".claude" / "CLAUDE.md").write_text("# global publié\n", encoding="utf-8")
     code, out = lancer(modele, home, Simu(), "etat")
-    verifie("etat : import temporaire manquant signalé, avec la commande qui le remet", code == 0
-            and f"MANQUANT : {home / '.claude' / 'CLAUDE.md'}" in out and "imports --remettre --oui" in out
-            and out.count("MANQUANT") == 1, out)
-    code, out = lancer(modele, home, Simu(), "imports", "--remettre", "--oui")
-    g = (home / ".claude" / "CLAUDE.md").read_text(encoding="utf-8")
-    verifie("imports --remettre : ligne remise après publication", code == 0 and g.startswith("# global publié\n")
-            and installer.ligne_import(home / ".claude" / installer.NOM_ANCIEN) in g, out)
+    verifie("etat : publication du global sans effet sur les anciennes règles", code == 0 and "ABSENTES" not in out
+            and ancien_g.exists(), out)
+    # Fichier des anciennes règles disparu pendant la régularisation : signalé.
+    ancien_c.rename(ancien_c.with_suffix(".bak"))
     code, out = lancer(modele, home, Simu(), "etat")
-    verifie("etat : plus d'alerte une fois l'import remis", "MANQUANT" not in out, out)
+    verifie("etat : fichier d'anciennes règles absent signalé", code == 0
+            and f"ABSENTES : {ancien_c}" in out and out.count("ABSENTES") == 1, out)
+    ancien_c.with_suffix(".bak").rename(ancien_c)
+    code, out = lancer(modele, home, Simu(), "anciennes")
+    verifie("anciennes : liste des deux fichiers", code == 0 and out.count("présent (chargé par Claude Code)") == 2, out)
     avant = instantane(home / ".claude")
-    code, out = lancer(modele, home, Simu(), "imports", "--retirer", "--essai")
-    verifie("imports --retirer --essai : rien fait", code == 0 and instantane(home / ".claude") == avant, out)
-    code, out = lancer(modele, home, Simu(), "imports", "--retirer", "--oui")
-    verifie("imports --retirer : lignes retirées, copies gardées, régularisation marquée", code == 0
+    code, out = lancer(modele, home, Simu(), "anciennes", "--retirer", "--essai")
+    verifie("anciennes --retirer --essai : rien fait", code == 0 and instantane(home / ".claude") == avant, out)
+    code, out = lancer(modele, home, Simu(), "anciennes", "--retirer", "--oui")
+    mis = list((racine / "gardienne" / "sauvegardes").rglob("anciennes-regles-*.md"))
+    verifie("anciennes --retirer : fichiers déplacés dans les sauvegardes, régularisation marquée", code == 0
+            and not ancien_g.exists() and not ancien_c.exists() and len(mis) == 2
             and (home / ".claude" / "CLAUDE.md").read_text(encoding="utf-8") == "# global publié\n"
-            and not installer.import_present((racine / "CLAUDE.md").read_text(encoding="utf-8"))
-            and (racine / installer.NOM_ANCIEN).exists()
             and cfg_de(home)["etapes"]["regularisation"]["statut"] == "fait", out)
     code, out = lancer(modele, home, Simu(), "etat")
-    verifie("etat : régularisation finie, imports retirés sans alerte", "MANQUANT" not in out, out)
+    verifie("etat : régularisation finie, sans alerte", "ABSENTES" not in out
+            and "Anciennes règles gardées actives" not in out, out)
 
 
 def cas_refus_et_erreurs(T):
@@ -529,9 +536,30 @@ def cas_corrections(T):
     verifie("CRLF : ligne <IMPORTS> remplacée par l'import du bloc, sortie en LF", code == 0
             and g_local.endswith(installer.ligne_import(modele / "blocs" / "conception-regles.md") + "\n")
             and "<IMPORTS>" not in g_local and "\r" not in g_local, g_local)
-    crlf = "# a\r\n" + installer.MARQUE_IMPORT + "\r\n@C:/x/ancien.md\r\n"
-    verifie("CRLF : import temporaire reconnu et retiré", installer.import_present(crlf)
-            and installer.retirer_import(crlf) == "# a\r\n" and installer.ligne_apres_marque(crlf) == "@C:/x/ancien.md")
+    # Session donnée par son chemin complet (sous la racine), ou refusée hors racine.
+    code, out = lancer(modele, home, Simu(), "session", str(home / "Claude Code" / "gardienne"), "local_abc-chemin",
+                       "--oui")
+    verifie("session : chemin complet sous la racine accepté", code == 0
+            and "gardienne · local_abc-chemin · gardienne" in (modele / "client" / "sessions.txt").read_text(
+                encoding="utf-8"), out)
+    code, out = lancer(modele, home, Simu(), "session", str(t / "ailleurs"), "local_abc-ailleurs", "--oui")
+    verifie("session : chemin hors racine refusé", code == 1 and "n'est pas sous la racine" in out, out)
+    # Terminal : entrée et sortie de console exigées (entrée seule : périphérique nul de Windows, sous Claude).
+    class Faux:
+        def __init__(self, tty):
+            self.tty = tty
+
+        def isatty(self):
+            return self.tty
+    vrais = sys.stdin, sys.stdout
+    try:
+        sys.stdin, sys.stdout = Faux(True), Faux(False)
+        seule_entree = accueil.Systeme().terminal()
+        sys.stdin, sys.stdout = Faux(True), Faux(True)
+        les_deux = accueil.Systeme().terminal()
+    finally:
+        sys.stdin, sys.stdout = vrais
+    verifie("terminal : entrée seule refusée, entrée et sortie acceptées", seule_entree is False and les_deux is True)
 
     # Téléchargement en ZIP (sans .git) : essai montré, puis git init et premier commit.
     t = T / "zip"
@@ -541,8 +569,9 @@ def cas_corrections(T):
     modele = home / "Claude Code" / "gardienne" / "modele"
     simu = Simu()
     code, out = lancer(depot, home, simu, "placer", "--essai")
-    verifie("ZIP : placer --essai montre l'historique à créer, rien fait", code == 0 and not modele.exists()
-            and "git init" in out and "Dépôt téléchargé" in out and not simu.commandes, out)
+    verifie("ZIP : placer --essai montre la copie et l'historique à créer, rien fait", code == 0
+            and not modele.exists() and "ESSAI  Copier le dépôt" in out and "ESSAI  Créer l'historique git" in out
+            and "Dépôt téléchargé" in out and not simu.commandes, out)
     simu = Simu()
     code, out = lancer(depot, home, simu, "placer", "--oui")
     verifie("ZIP : placer crée l'historique (init, add, commit) et marque l'étape", code == 0
@@ -595,6 +624,11 @@ def cas_corrections(T):
     pips = [c for c in simu.commandes if "pip" in c]
     verifie("ia --classe-b : torch==2.7.1 (cpu) puis requirements-classe-b.txt", code == 0 and len(pips) == 3
             and pips[1][-3:] == list(accueil.TORCH) and pips[2][-1].endswith("requirements-classe-b.txt"), pips)
+    code, out = lancer(modele, home, Simu(), "retirer-atelier", "--oui")
+    verifie("retirer-atelier : refusé quand l'outil ia est installé", code == 1 and "en service" in out
+            and "atelier" in cfg_de(home), out)
+    code, out = lancer(modele, home, Simu(echec="pip"), "ia", "--oui")
+    verifie("ia en échec : retrait de l'atelier proposé", code == 1 and "retirer-atelier --essai" in out, out)
 
     # Coffre d'essai : --home autre que le vrai dossier personnel → jamais le vrai coffre (keyring jamais importé).
     class Interdit:
@@ -644,7 +678,9 @@ class SimuReel(Simu):
 
     def __init__(self, home, **k):
         super().__init__(**k)
-        self.env_reel = dict(os.environ, USERPROFILE=str(home), HOME=str(home), PYTHONUTF8="1")
+        # dossier personnel et données d'application simulés : aucun script ne lit le vrai poste
+        self.env_reel = dict(os.environ, USERPROFILE=str(home), HOME=str(home), PYTHONUTF8="1",
+                             LOCALAPPDATA=str(Path(home) / "AppData" / "Local"))
         self.env_reel.pop("LA_GARDIENNE_CONFIG", None)
 
     def trouver(self, programme):
@@ -730,6 +766,123 @@ def cas_installation_reelle(T):
             and "Installation : chemins" in log and "Session enregistrée" in log, log)
 
 
+def script_reel(home, *cmd):
+    r = subprocess.run([sys.executable, *map(str, cmd)], capture_output=True, text=True, encoding="utf-8",
+                       errors="replace", env=SimuReel(home).env_reel)
+    return r.returncode, r.stdout + r.stderr
+
+
+def parcours_reel(T, nom, home_prepare=None, avec_atelier=True):
+    """Téléchargement en ZIP du dépôt complet placé et installé (git et scripts réels, dossier personnel simulé).
+    → (home, racine, gardienne, modele, etapes) ; etapes : [(commande, code, sortie)]."""
+    t = T / nom
+    depot = t / "telechargement" / "la-gardienne"
+    shutil.copytree(ICI.parent, depot, ignore=shutil.ignore_patterns(".git", "__pycache__", ".pytest_cache", ".venv"))
+    home = t / "home"
+    home.mkdir()
+    racine = home / "Claude Code"
+    if home_prepare:
+        home_prepare(home, racine)
+    g = racine / "gardienne"
+    modele = g / "modele"
+    etapes = []
+    A = lambda d, *a: etapes.append((" ".join(a), *lancer(d, home, SimuReel(home), *a)))  # noqa: E731
+
+    def I(*a):
+        out = io.StringIO()
+        with contextlib.redirect_stdout(out):
+            code = installer.main(["--depot", str(modele), "--home", str(home), *a], SimuInstallerReel(home))
+        etapes.append(("installer " + " ".join(a), code, out.getvalue()))
+    A(depot, "chemins", "--auto", *(["--avec-atelier"] if avec_atelier else []), "--oui")
+    A(depot, "placer", "--oui")
+    if home_prepare:
+        A(modele, "point-de-retour", "--oui")
+    I("--oui", "--sans", "taches")
+    A(modele, "sections", "--oui")
+    A(modele, "session", "gardienne", "local_essai-gardienne", "--oui")
+    if avec_atelier:
+        A(modele, "session", accueil.NOM_ATELIER, "local_essai-atelier", "--nom", "atelier", "--oui")
+    return home, racine, g, modele, etapes
+
+
+def cas_atelier_sans_outil(T):
+    """Atelier prévu, outil ia refusé : retirer-atelier → 0 reste (restes.py), 0 écart (controle.py --toutes)."""
+    if not (ICI.parent / "restes.py").exists() or not shutil.which("git"):
+        print("(atelier sans outil, réel : sauté hors du dépôt complet)")
+        return
+    home, racine, g, modele, etapes = parcours_reel(T, "atelier-sans-outil")
+    etapes.append(("marquer ia refuse", *lancer(modele, home, SimuReel(home), "marquer", "ia", "refuse", "--oui")))
+    verifie("marquer ia refuse : retrait de l'atelier proposé", "retirer-atelier --essai" in etapes[-1][2], etapes[-1][2])
+    avant = instantane(racine)
+    code, out = lancer(modele, home, SimuReel(home), "retirer-atelier", "--essai")
+    verifie("retirer-atelier --essai : rien fait", code == 0 and instantane(racine) == avant
+            and "atelier" in cfg_de(home), out)
+    etapes.append(("retirer-atelier", *lancer(modele, home, SimuReel(home), "retirer-atelier", "--oui")))
+    rates = [(n, c, o[-600:]) for n, c, o in etapes if c != 0]
+    verifie("atelier sans outil : chaque étape à code 0", not rates, rates)
+    bloc = (modele / "blocs" / "ia.md").read_text(encoding="utf-8")
+    a_local = (racine / accueil.NOM_ATELIER / "CLAUDE.local.md").read_text(encoding="utf-8")
+    verifie("atelier retiré : configuration, ligne Clients et import ; dossier gardé",
+            "atelier" not in cfg_de(home) and accueil.NOM_ATELIER not in bloc.split("Clients :")[1].split("\n")[0]
+            and installer.ligne_import(modele / "blocs" / "ia.md") not in a_local
+            and (racine / accueil.NOM_ATELIER / "CLAUDE.md").exists(), bloc + a_local)
+    code, out = script_reel(home, modele / "restes.py", "--gardienne", g)
+    verifie("atelier sans outil → 0 reste (restes.py)", code == 0 and "Résultat : 0 reste(s)" in out, out)
+    code, out = script_reel(home, modele / "client" / "controle.py", "--toutes")
+    verifie("atelier sans outil → 0 écart (controle.py --toutes)", code == 0 and "Résultat : 0 écart(s)" in out, out)
+    code, out = lancer(modele, home, SimuReel(home), "etat")
+    verifie("etat : outil ia et comptes sans objet après le retrait", "[sans objet] Outil ia" in out
+            and "[sans objet] Comptes" in out, out)
+
+
+def cas_existant_publication(T):
+    """Environnement déjà utilisé : publication du global pendant la régularisation → commit fait, anciennes règles
+    toujours chargées (fichiers présents dans les dossiers de règles), 0 écart du contrôle."""
+    if not (ICI.parent / "publier_module.py").exists() or not shutil.which("git"):
+        print("(environnement existant, publication réelle : sautée hors du dépôt complet)")
+        return
+
+    def preparer(home, racine):
+        (home / ".claude" / "notes").mkdir(parents=True)
+        (home / ".claude" / "CLAUDE.md").write_text("# mes règles\n- Toujours répondre en français.\n"
+                                                    "@notes/perso.md\n", encoding="utf-8")
+        (home / ".claude" / "notes" / "perso.md").write_text("- Note perso.\n", encoding="utf-8")
+        (racine / "projet-x").mkdir(parents=True)
+        (racine / "projet-x" / "CLAUDE.md").write_text("# projet\n", encoding="utf-8")
+        (racine / "CLAUDE.md").write_text("# commun perso\n- Règle commune d'avant.\n", encoding="utf-8")
+    home, racine, g, modele, etapes = parcours_reel(T, "existant-publication", preparer, avec_atelier=False)
+    ancien_g = home / ".claude" / "rules" / "anciennes-regles-globales.md"
+    ancien_c = racine / ".claude" / "rules" / "anciennes-regles-communes.md"
+    # Changement à publier (le global est au plafond de mots : ajout dans les règles à la demande, publiées avec lui)
+    ad = modele / "comportement-general" / "regles-a-la-demande.md"
+    ad.write_bytes(ad.read_bytes() + "\n- Ajout publié pendant la régularisation.\n".encode("utf-8"))
+    code, out = script_reel(home, modele / "publier_module.py", "global", "-m", "Essai de publication")
+    etapes.append(("publier_module.py global", code, out))
+    rates = [(n, c, o[-900:]) for n, c, o in etapes if c != 0]
+    verifie("existant : chaque étape à code 0, publication du global comprise", not rates, rates)
+    log = subprocess.run(["git", "-C", str(modele), "log", "--format=%s"], capture_output=True, text=True,
+                         encoding="utf-8").stdout
+    publie = (home / ".claude" / "CLAUDE.md").read_bytes()
+    verifie("environnement existant → publication du global : commit fait, anciennes règles toujours chargées "
+            "(fichiers présents)", "Essai de publication" in log.splitlines()[0]
+            and publie == (modele / "comportement-general" / "CLAUDE-global.md").read_bytes()
+            and (home / ".claude" / "regles-a-la-demande.md").read_bytes() == ad.read_bytes()
+            and ancien_g.exists() and ancien_c.exists()
+            and installer.ligne_import(home / ".claude" / "notes" / "perso.md") in ancien_g.read_text(encoding="utf-8"),
+            log)
+    code, out = script_reel(home, modele / "client" / "controle.py", "--toutes")
+    verifie("existant : 0 écart du contrôle pendant la régularisation", code == 0 and "Résultat : 0 écart(s)" in out,
+            out)
+    code, out = script_reel(home, modele / "accueil" / "inventaire.py", "--sortie", T / "inv-existant", "--oui",
+                            "--home", home)
+    tsv = (T / "inv-existant" / "regles-existantes.tsv").read_text(encoding="utf-8") if code == 0 else out
+    verifie("inventaire : ancien global et ancien commun lus à leur nouvel emplacement",
+            "Toujours répondre en français." in tsv and "Règle commune d'avant." in tsv
+            and "anciennes-regles-communes.md" in tsv, tsv)
+    code, out = script_reel(home, modele / "restes.py", "--gardienne", g)
+    verifie("existant : 0 reste (restes.py)", code == 0 and "Résultat : 0 reste(s)" in out, out)
+
+
 def cas_config_variable(T):
     t = T / "variable"
     depot, home = monter(t)
@@ -762,6 +915,8 @@ def main():
         cas_config_variable(T)
         cas_corrections(T)
         cas_installation_reelle(T)
+        cas_atelier_sans_outil(T)
+        cas_existant_publication(T)
     print("OK" if not echecs else f"{len(echecs)} échec(s) sur {total[0]} cas")
     return 0 if not echecs else 1
 

@@ -124,6 +124,25 @@ def ecarts_git(depot, tag):
     return res
 
 
+# Windows sans chemins longs : 260 caractères au plus, caractère de fin compris.
+LIMITE_CHEMIN = 259 if os.name == "nt" else 4095
+
+
+def nom_mis_de_cote(k, f):
+    """Nom à plat d'un fichier mis de côté : numéro, puis son nom (origine dans liste.tsv du dossier)."""
+    return f"{k:05d}-{os.path.basename(f)}"
+
+
+def chemins_trop_longs(cible, depot, tag, fichiers, modifies, disparus, ajoutes, g):
+    """Chemins qu'un retour en arrière lirait ou écrirait au-delà de la limite : [(longueur, chemin)]."""
+    remis = [(o, c) for o, c, _ in fichiers if o in modifies or o in disparus]
+    mis = os.path.join(cible, "mis-de-cote-AAAAMMJJ-HHMMSS")
+    a_voir = [o for o, _ in remis] + [c for _, c in remis] + list(ajoutes)
+    a_voir += [os.path.join(mis, nom_mis_de_cote(k, f)) for k, f in enumerate(ajoutes, 1)]
+    a_voir += [os.path.join(depot, c) for _, c in g]
+    return [(len(os.path.abspath(c)), c) for c in a_voir if len(os.path.abspath(c)) > LIMITE_CHEMIN]
+
+
 def verifier(nom, base=BASE):
     cible, tag, depot, fichiers, dossiers, absents = charger(nom, base)
     modifies, disparus, ajoutes = ecarts(fichiers, dossiers, absents)
@@ -135,26 +154,44 @@ def verifier(nom, base=BASE):
     print(f"modele/ (git, depuis {tag}, journaux exclus) : {len(g)}")
     for etat, c in g:
         print(f"  {etat} {c}")
+    cible = os.path.join(base, nom)
+    longs = chemins_trop_longs(cible, depot, tag, fichiers, modifies, disparus, ajoutes, g)
+    print(f"Chemins trop longs pour Windows (plus de {LIMITE_CHEMIN} caractères) : {len(longs)}")
+    for n, c in longs:
+        print(f"  {n} caractères : {c}")
     return modifies, disparus, ajoutes, g
 
 
 def appliquer(nom, base=BASE):
+    """Tout ou rien : écarts, marqueur git et longueurs de chemin vérifiés avant le premier changement."""
     cible, tag, depot, fichiers, dossiers, absents = charger(nom, base)
     modifies, disparus, ajoutes = ecarts(fichiers, dossiers, absents)
+    g = ecarts_git(depot, tag) if tag else []  # lu avant tout changement : une erreur de git arrête ici
+    longs = chemins_trop_longs(cible, depot, tag, fichiers, modifies, disparus, ajoutes, g)
+    if longs:
+        print(f"ARRÊT : rien n'a été changé. {len(longs)} chemin(s) dépassent la limite de Windows "
+              f"({LIMITE_CHEMIN} caractères) :")
+        for n, c in longs:
+            print(f"  {n} caractères : {c}")
+        print("Raccourcir le nom des dossiers en cause, ou activer les chemins longs de Windows, puis relancer.")
+        raise SystemExit(1)
     for o, copie, _ in fichiers:
         if o in modifies or o in disparus:
             os.makedirs(os.path.dirname(o), exist_ok=True)
             shutil.copy2(copie, o)
     if ajoutes:
         mis_de_cote = os.path.join(cible, "mis-de-cote-" + datetime.datetime.now().strftime("%Y%m%d-%H%M%S"))
-        for f in ajoutes:
-            dest = os.path.join(mis_de_cote, os.path.splitdrive(f)[1].lstrip("\\/"))
-            os.makedirs(os.path.dirname(dest), exist_ok=True)
-            shutil.move(f, dest)
-        print(f"Fichiers ajoutés depuis : déplacés (pas supprimés) dans {mis_de_cote}")
+        os.makedirs(mis_de_cote)
+        lignes = []
+        for k, f in enumerate(ajoutes, 1):
+            nom_court = nom_mis_de_cote(k, f)
+            shutil.move(f, os.path.join(mis_de_cote, nom_court))
+            lignes.append(f"{nom_court}\t{f}")
+        with open(os.path.join(mis_de_cote, "liste.tsv"), "w", encoding="utf-8") as out:
+            out.write("# fichier mis de côté\templacement d'origine\n" + "\n".join(lignes) + "\n")
+        print(f"Fichiers ajoutés depuis : déplacés (pas supprimés) dans {mis_de_cote} (origines : liste.tsv)")
     print(f"Fichiers remis : {len(modifies) + len(disparus)}")
     if tag:
-        g = ecarts_git(depot, tag)
         for etat, c in g:
             if etat.startswith("A"):
                 git(depot, "rm", "-q", "--", c)

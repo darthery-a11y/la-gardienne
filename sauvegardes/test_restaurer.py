@@ -78,6 +78,36 @@ def test():
         base2 = os.path.join(t2, "base")
         n = r.essai_creer("pt", [f, os.path.join(t2, "absent.md")], "avant", base=base2, depot=t2)
         assert n == 1 and not os.path.exists(base2), "essai : rien ne doit être écrit"
+    # Ajouts mis de côté à plat, avec leurs origines
+    with tempfile.TemporaryDirectory() as t3:
+        src3, base3, depot3 = (os.path.join(t3, x) for x in ("src", "base", "depot"))
+        os.makedirs(base3)
+        dos3 = os.path.join(src3, "section"); ecrire(os.path.join(dos3, "CLAUDE.md"), "role")
+        ecrire(os.path.join(depot3, "PROTOCOLE.md"), "p1")
+        git(depot3, "init", "-q"); git(depot3, "add", "-A"); git(depot3, "commit", "-q", "-m", "init")
+        git(depot3, "tag", "avant")
+        r.creer("pt", [dos3], "avant", base=base3, depot=depot3)
+        ajout = os.path.join(dos3, "tres", "profond", "ajout.md"); ecrire(ajout, "a")
+        ecrire(os.path.join(dos3, "CLAUDE.md"), "role v2")
+        # Limite abaissée : le retour s'arrête avant tout changement (tout ou rien)
+        limite = r.LIMITE_CHEMIN
+        r.LIMITE_CHEMIN = len(os.path.abspath(ajout)) - 1
+        try:
+            r.appliquer("pt", base=base3)
+            arrete = False
+        except SystemExit:
+            arrete = True
+        finally:
+            r.LIMITE_CHEMIN = limite
+        assert arrete and lire(os.path.join(dos3, "CLAUDE.md")) == "role v2" and os.path.exists(ajout), \
+            "chemin trop long : arrêt sans aucun changement"
+        assert not [x for x in os.listdir(os.path.join(base3, "pt")) if x.startswith("mis-de-cote-")]
+        r.appliquer("pt", base=base3)
+        mis = [x for x in os.listdir(os.path.join(base3, "pt")) if x.startswith("mis-de-cote-")]
+        rang = os.listdir(os.path.join(base3, "pt", mis[0]))
+        assert sorted(rang) == ["00001-ajout.md", "liste.tsv"], rang
+        assert ajout in lire(os.path.join(base3, "pt", mis[0], "liste.tsv"))
+        assert lire(os.path.join(dos3, "CLAUDE.md")) == "role" and not os.path.exists(ajout)
     print("OK")
 
 

@@ -32,6 +32,9 @@ Où le script cherche les projets :
   2. les historiques de sessions (~/.claude/projects/<dossier>/*.jsonl) : seules les premières lignes de
      chaque fichier sont lues (dossier de travail, identifiant, date), jamais le fichier entier ;
   3. les dossiers parents (sous le dossier personnel) qui contiennent un CLAUDE.md, chargé aussi par les sessions.
+Dans chaque projet et au niveau utilisateur, les fichiers .claude/rules/*.md sont lus comme des règles (Claude Code
+les charge) : l'ancien global (~/.claude/rules/anciennes-regles-globales.md) et l'ancien commun
+(<RACINE>/.claude/rules/anciennes-regles-communes.md), gardés actifs par l'installation, y sont donc inventoriés.
 
 Sécurité : les fichiers dont le nom évoque un secret (.env, clés, mots de passe…) ne sont jamais ouverts ;
 dans les réglages, seules les autorisations et les hooks sont repris, jamais les valeurs de « env » ;
@@ -526,6 +529,12 @@ class Inventaire:
             if os.path.isfile(f):
                 self.lire_fichier_regles(f, p, profondeur=0)
         dc = os.path.join(p.chemin, ".claude")
+        # .claude/rules/*.md : chargés par Claude Code comme le CLAUDE.md du dossier ; l'ancien fichier commun y est
+        # gardé actif pendant la régularisation (<RACINE>/.claude/rules/anciennes-regles-communes.md).
+        regles_dir = os.path.join(dc, "rules")
+        if os.path.isdir(regles_dir):
+            for nom in lister_md(regles_dir):
+                self.lire_fichier_regles(os.path.join(regles_dir, nom), p, profondeur=0)
         if os.path.isdir(dc):
             for nom in REGLAGES:
                 f = os.path.join(dc, nom)
@@ -666,6 +675,14 @@ class Inventaire:
                 parent[i] = parent[parent[i]]
                 i = parent[i]
             return i
+        # Textes identiques (casse et espaces ignorés) : doublons quelle que soit leur longueur.
+        premiers = {}
+        for i, r in enumerate(regles):
+            cle_texte = " ".join(r["texte"].casefold().split())
+            if cle_texte in premiers:
+                parent[chef(i)] = chef(premiers[cle_texte])
+            else:
+                premiers[cle_texte] = i
         for i, r in enumerate(regles):
             if len(r["mots"]) < MIN_MOTS:
                 continue

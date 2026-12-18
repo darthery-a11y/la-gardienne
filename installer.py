@@ -12,8 +12,11 @@ Options : --racine DIR (dossier des sections)  --gardienne DIR (dossier de la ga
           lecture, context7, git, taches, registre, commit ; refus montré aussi en essai)
           --seulement taches (ne fait que les tâches planifiées de l'évaluation des règles)
           --garder-ancien (environnement déjà utilisé : l'ancien global et l'ancien <racine>/CLAUDE.md restent
-          actifs par une ligne d'import temporaire marquée ; implicite si la configuration dit mode « existant »)
-          --home DIR (dossier personnel ; pour les tests)
+          actifs, recopiés dans les dossiers de règles que Claude Code charge au démarrage de toute session :
+          ~/.claude/rules/anciennes-regles-globales.md et <racine>/.claude/rules/anciennes-regles-communes.md ;
+          implicite si la configuration dit mode « existant »)
+          --home DIR (dossier personnel ; pour les tests. Autre que le vrai : generer_registre.py reçoit le fichier
+          d'approbations de ce dossier, et le contrôle proposé ses options d'essai : rien n'est lu du vrai poste)
 Chemins : options, sinon configuration de l'accueil (~/.la-gardienne/installation.json, ou le fichier nommé par la
 variable LA_GARDIENNE_CONFIG), sinon demandés (défaut : tiré de l'emplacement du dépôt) ; avec --racine seule, la
 gardienne est <racine>/gardienne (ou le nom du dossier parent du dépôt s'il s'appelle modele).
@@ -47,11 +50,15 @@ COPIES = [
 ]
 NON_REMPLACES = {"README.md", "ARCHITECTURE.md"}  # ils expliquent les noms <RACINE> et <GARDIENNE>
 NON_REMPLACES_DOSSIERS = ("accueil/",)  # modèles remplis par accueil.py ; ACCUEIL.md explique les noms génériques
-# Ancien global et ancien commun gardés actifs pendant la régularisation (environnement déjà utilisé).
-ANCIENS = {("home", ".claude/CLAUDE.md"), ("racine", "CLAUDE.md")}
-NOM_ANCIEN = "CLAUDE-avant-gardienne.md"
-MARQUE_IMPORT = ("## Import temporaire (La gardienne) : anciennes règles, actives jusqu'à la fin de la "
-                 "régularisation ; retrait : accueil.py imports --retirer")
+# Environnement déjà utilisé : ancien global et ancien commun gardés actifs pendant la régularisation, recopiés dans
+# les dossiers de règles que Claude Code charge au démarrage de toute session (~/.claude/rules/*.md, et
+# .claude/rules/*.md des dossiers parents du dossier de travail). Le global et le commun restent identiques à leur
+# source : publier_module.py et controle.py n'ont aucun écart à attendre.
+# (fichier remplacé) → (base, fichier des anciennes règles, intitulé)
+ANCIENS = {("home", ".claude/CLAUDE.md"): ("home", ".claude/rules/anciennes-regles-globales.md", "globales"),
+           ("racine", "CLAUDE.md"): ("racine", ".claude/rules/anciennes-regles-communes.md", "communes")}
+ENTETE_ANCIEN = "temporaire, retiré par la gardienne à la fin de la régularisation"
+APPROBATIONS = ".claude.json"  # approbations des imports : fichier de Claude Code, dans le dossier personnel
 ETAPES_SANS = ("copie", "chemins", "regles", "ancien", "gardienne", "lecture", "context7", "git", "taches", "registre",
                "commit")
 CONFIG_DEFAUT = ".la-gardienne/installation.json"
@@ -83,41 +90,67 @@ def marquer_etape(cfg, etape, statut="fait", note=""):
                                            "note": note}
 
 
-# --- import temporaire des anciennes règles ------------------------------------------------------------
+# --- dossier personnel d'essai ---------------------------------------------------------------------------
+def home_simule(home):
+    """Vrai si home n'est pas le vrai dossier personnel (essai, tests)."""
+    try:
+        return Path(home).resolve() != Path.home().resolve()
+    except OSError:
+        return True
+
+
+def args_registre(home):
+    """Options de generer_registre.py : fichier d'approbations du dossier personnel simulé (sinon le vrai serait lu)."""
+    return ["--claude-json", str(Path(home) / APPROBATIONS)] if home_simule(home) else []
+
+
+def args_controle(home):
+    """Options de controle.py : dossier personnel, approbations et fiches de sessions du dossier simulé."""
+    if not home_simule(home):
+        return []
+    return args_registre(home) + ["--home", str(home),
+                                  "--sessions-dir", str(Path(home) / "AppData" / "Local" / "Claude-Data")]
+
+
+# --- anciennes règles (environnement déjà utilisé) --------------------------------------------------------
 def ligne_import(chemin):
     """Ligne @ comme la lit controle.py : chemin absolu, chaque espace précédé de \\."""
     return "@" + str(chemin).replace(" ", "\\ ")
 
 
-def retirer_import(texte):
-    """Texte sans le bloc d'import temporaire (ligne marquée, ligne @ qui suit, ligne vide qui précède).
-    Fins de ligne Windows tolérées (\\r ignoré dans les comparaisons, le reste du texte gardé tel quel)."""
-    lignes = texte.split("\n")
-    nues = [l.rstrip("\r") for l in lignes]
-    if MARQUE_IMPORT not in nues:
-        return texte
-    i = nues.index(MARQUE_IMPORT)
-    fin = i + 2 if i + 1 < len(lignes) and nues[i + 1].startswith("@") else i + 1
-    debut = i - 1 if i > 0 and nues[i - 1] == "" else i
-    return "\n".join(lignes[:debut] + lignes[fin:])
+IMPORT = re.compile(r"(?:(?<=\s)|^)@((?:\\ |[^\s`])+)")
 
 
-def ajouter_import(texte, ancien):
-    texte = retirer_import(texte)
-    return texte + ("" if texte.endswith("\n") else "\n") + f"\n{MARQUE_IMPORT}\n{ligne_import(ancien)}\n"
+def imports_absolus(texte, dossier):
+    """Imports @ relatifs réécrits en chemins absolus, résolus depuis dossier (celui de l'ancien fichier) : le texte
+    change de dossier, un import relatif ne résoudrait plus. Hors blocs et extraits de code ; mentions (@nom),
+    chemins absolus et ~/ inchangés ; ponctuation finale gardée hors du chemin."""
+    def absolu(m):
+        brut = m.group(1)
+        chemin = brut.rstrip(".,;:)")
+        fin = brut[len(chemin):]
+        nu = chemin.replace("\\ ", " ")
+        if (not any(c in chemin for c in "/\\.") or nu.startswith(("~", "/", "\\"))
+                or re.match(r"[A-Za-z]:", nu)):
+            return m.group(0)
+        return ligne_import(Path(os.path.normpath(Path(dossier) / nu))) + fin
+    res, en_code = [], False
+    for ligne in texte.split("\n"):
+        s = ligne.strip()
+        if s.startswith("```") or s.startswith("~~~"):
+            en_code = not en_code
+        if en_code or s.startswith("```") or s.startswith("~~~"):
+            res.append(ligne)
+            continue
+        morceaux = ligne.split("`")  # morceaux impairs : extraits de code
+        res.append("`".join(IMPORT.sub(absolu, x) if i % 2 == 0 else x for i, x in enumerate(morceaux)))
+    return "\n".join(res)
 
 
-def import_present(texte):
-    return MARQUE_IMPORT in [l.rstrip("\r") for l in texte.split("\n")]
-
-
-def ligne_apres_marque(texte):
-    """Ligne @ qui suit la ligne marquée (sans \\r), ou None."""
-    nues = [l.rstrip("\r") for l in texte.split("\n")]
-    if MARQUE_IMPORT not in nues:
-        return None
-    i = nues.index(MARQUE_IMPORT)
-    return nues[i + 1] if i + 1 < len(nues) and nues[i + 1].startswith("@") else None
+def texte_ancien(actuel, origine, intitule):
+    """Fichier des anciennes règles : en-tête, puis l'ancien contenu, imports relatifs rendus absolus."""
+    return (f"# Anciennes règles {intitule} : {ENTETE_ANCIEN} (ancien {Path(origine).as_posix()})\n\n"
+            + imports_absolus(actuel, Path(origine).parent))
 FICHES = ["comportement-general/MODULE.md", "clearprob/MODULE.md"]
 # (nom de la tâche, fichier .cmd, script et arguments, fichier de sortie, planification schtasks)
 # schtasks n'accepte qu'un jour par tâche mensuelle (/d 1,16 est refusé) : une tâche par jour de relevé.
@@ -198,7 +231,7 @@ class Installateur:
         self.atelier = Path(atelier) if atelier else None
         self.oui, self.sans, self.garder_ancien, self.seulement = oui, set(sans), garder_ancien, seulement
         self.config = Path(config) if config else None  # configuration de l'accueil (étapes marquées)
-        self.anciens = []  # (fichier chargé, copie de l'ancien contenu) : imports temporaires posés
+        self.anciens = []  # (fichier remplacé, fichier des anciennes règles) : anciennes règles gardées actives
         self.taches_ok = False
         self.horodatage = datetime.datetime.now().strftime("%Y%m%d-%H%M%S")
         self.textes = {}  # fichier du dépôt -> texte après remplacement des chemins (sert aux copies)
@@ -232,6 +265,11 @@ class Installateur:
     def ecrire(self, cible, texte):
         cible.parent.mkdir(parents=True, exist_ok=True)
         cible.write_bytes(texte.encode("utf-8"))
+
+    def fichier_ancien(self, base, rel):
+        """Fichier des anciennes règles qui remplace (base, rel) pendant la régularisation."""
+        b, r, _ = ANCIENS[(base, rel)]
+        return (self.home if b == "home" else self.racine) / r
 
     def sauvegarder(self, cible, base, rel):
         dest = self.gardienne / "sauvegardes" / self.horodatage / base / rel
@@ -286,7 +324,8 @@ class Installateur:
         else:
             self.dire("MANQUE", AIDE_CLAUDE)
             self.manuel.append(AIDE_CLAUDE)
-        donnees = self.s.env("LOCALAPPDATA")
+        # dossier personnel simulé : données de l'application cherchées dans ce dossier, jamais sur le vrai poste
+        donnees = str(self.home / "AppData" / "Local") if home_simule(self.home) else self.s.env("LOCALAPPDATA")
         if donnees and (Path(donnees) / "Claude-Data").is_dir():
             self.dire("OK", "application de bureau Claude : données trouvées")
         else:
@@ -334,38 +373,36 @@ class Installateur:
                 texte = (self.depot / src).read_bytes().decode("utf-8")
             cible = (self.home if base == "home" else self.racine) / rel
             actuel = cible.read_bytes().decode("utf-8", errors="replace") if cible.exists() else None
-            if actuel is not None and retirer_import(actuel) == texte:
-                self.dire("OK", f"{cible} déjà à jour" + (" (import temporaire des anciennes règles en place)"
-                                                         if import_present(actuel) else ""))
+            if actuel is not None and actuel == texte:
+                self.dire("OK", f"{cible} déjà à jour")
                 continue
             etat = "remplacé, après sauvegarde" if cible.exists() else "créé"
             self.dire("", f"  {src} → {cible} ({etat})")
             a_faire.append((cible, base, rel, texte, actuel))
         if not a_faire:
             return
-        anciens = [x for x in a_faire if x[4] is not None and (x[1], x[2]) in ANCIENS and not import_present(x[4])]
+        # Ancien fichier à garder actif : seulement s'il n'y a pas déjà de fichier d'anciennes règles (sinon le
+        # fichier remplacé est une version précédente de la gardienne, pas une règle d'avant).
+        anciens = [x for x in a_faire if x[4] is not None and (x[1], x[2]) in ANCIENS
+                   and not self.fichier_ancien(x[1], x[2]).exists()]
         if anciens and self.garder_ancien:
-            self.dire("INFO", "anciennes règles gardées actives : chacune est copiée à côté (" + NOM_ANCIEN + "), "
-                              "puis une ligne d'import temporaire marquée est ajoutée au nouveau fichier ; elle est "
-                              "retirée à la fin de la régularisation (le contrôle signale l'écart d'ici là)")
+            self.dire("INFO", "anciennes règles gardées actives : l'ancien contenu est recopié dans un dossier de "
+                              "règles que Claude Code charge au démarrage de toute session (imports relatifs rendus "
+                              "absolus) ; le nouveau fichier reste identique à sa source. Fichier temporaire, retiré "
+                              "par la gardienne à la fin de la régularisation :")
+            for x in anciens:
+                self.dire("", f"  {x[0]} → {self.fichier_ancien(x[1], x[2])}")
         if self.accord(f"Copier ces {len(a_faire)} fichier(s) de règles et de skills", "regles"):
             garder = bool(anciens) and self.garder_ancien and self.accord(
-                f"Garder actives les anciennes règles de {len(anciens)} fichier(s) par un import temporaire", "ancien")
+                f"Garder actives les anciennes règles de {len(anciens)} fichier(s) (dossiers de règles)", "ancien")
             for cible, base, rel, texte, actuel in a_faire:
                 if cible.exists():
                     self.dire("SAUVE", f"{cible} → {self.sauvegarder(cible, base, rel)}")
-                if actuel is not None and import_present(actuel):  # import déjà posé : gardé tel quel
-                    ligne = ligne_apres_marque(actuel)
-                    if ligne:
-                        texte = ajouter_import(texte, ligne[1:].replace("\\ ", " "))
-                elif garder and (base, rel) in ANCIENS and actuel is not None:
-                    copie = cible.parent / NOM_ANCIEN
-                    if copie.exists() and copie.read_bytes() != actuel.encode("utf-8"):
-                        copie = cible.parent / NOM_ANCIEN.replace(".md", f"-{self.horodatage}.md")
-                    self.ecrire(copie, actuel)
-                    texte = ajouter_import(texte, copie)
+                if garder and any(x[0] == cible for x in anciens):
+                    copie = self.fichier_ancien(base, rel)
+                    self.ecrire(copie, texte_ancien(actuel, cible, ANCIENS[(base, rel)][2]))
                     self.anciens.append((cible, copie))
-                    self.dire("FAIT", f"ancien contenu de {cible} copié dans {copie}, importé temporairement")
+                    self.dire("FAIT", f"anciennes règles de {cible} gardées actives : {copie}")
                 self.ecrire(cible, texte)
             self.dire("FAIT", f"{len(a_faire)} fichier(s) copiés ; /clearprob et /skiller disponibles dans les "
                               "nouvelles sessions")
@@ -544,8 +581,9 @@ class Installateur:
             return
         sortie = self.modele / "REGISTRE.md"
         if self.accord(f"Générer l'état des sections ({sortie}, par generer_registre.py)", "registre"):
-            # approbations des imports lues par generer_registre.py dans le dossier personnel du système
-            code, out = self.s.lancer([self.s.python(), str(self.modele / "generer_registre.py")])
+            # approbations des imports : celles du dossier personnel donné (simulé en essai, jamais le vrai)
+            code, out = self.s.lancer([self.s.python(), str(self.modele / "generer_registre.py"),
+                                       *args_registre(self.home)])
             self.dire("FAIT" if code == 0 else "ÉCHEC", "REGISTRE.md" + ("" if code == 0 else " : " + out.strip()[-200:]))
             self.a_changer = self.a_changer or code == 0
         else:
@@ -604,7 +642,8 @@ class Installateur:
             ".claude/settings.local.json de ce dossier).",
             "Remplir client/sessions.txt avec l'id de chaque session de section.",
             "Pour chaque section qui importe un bloc : `claude` dans son dossier, « Yes, allow external imports », `/exit`.",
-            f"Vérifier : python \"{self.modele / 'client' / 'controle.py'}\" --toutes",
+            f"Vérifier : python \"{self.modele / 'client' / 'controle.py'}\" --toutes"
+            + "".join(f' "{x}"' if " " in x else f" {x}" for x in args_controle(self.home)),
         ]
         self.noter_config()
         print("\nÀ faire à la main :")
@@ -621,9 +660,9 @@ class Installateur:
         if not taches_seules:
             marquer_etape(cfg, "regles", note="installer.py")
             for cible, copie in self.anciens:
-                imp = cfg.setdefault("imports_temporaires", [])
-                imp[:] = [x for x in imp if x.get("fichier") != str(cible)] + [{"fichier": str(cible),
-                                                                                 "ancien": str(copie)}]
+                anc = cfg.setdefault("anciennes_regles", [])
+                anc[:] = [x for x in anc if x.get("fichier") != str(copie)] + [{"fichier": str(copie),
+                                                                                "remplace": str(cible)}]
         if self.taches_ok:
             marquer_etape(cfg, "evaluation", note="tâches planifiées en place")
         ecrire_config(self.config, cfg)
@@ -641,7 +680,8 @@ def main(argv=None, sys_=None):
     p.add_argument("--oui", action="store_true", help="accepte toutes les actions sans question")
     p.add_argument("--sans", action="append", default=[], choices=ETAPES_SANS, help="refuse cette action")
     p.add_argument("--seulement", choices=["taches"], help="ne fait que les tâches planifiées")
-    p.add_argument("--garder-ancien", action="store_true", help="anciennes règles actives par import temporaire")
+    p.add_argument("--garder-ancien", action="store_true",
+                   help="anciennes règles gardées actives dans les dossiers de règles (rules)")
     p.add_argument("--home", default=str(Path.home()), help="dossier personnel (tests)")
     p.add_argument("--depot", default=str(ICI), help=argparse.SUPPRESS)
     a = p.parse_args(argv)

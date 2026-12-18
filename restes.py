@@ -58,7 +58,7 @@ EXCEPTIONS_CHEMINS = [
     "journal.log",    # journal de la tâche d'un bot, dans le dossier du bot
     "Claude Code/",   # dossier parent de toutes les sections, cité comme lieu, pas comme fichier
     # Squelette : fichiers cités qui n'existent qu'après coup ou ailleurs, pas des renvois cassés.
-    "CLAUDE-avant-gardienne.md",  # copie des anciennes règles, environnement déjà utilisé seulement
+    "*anciennes-regles-*.md",  # anciennes règles gardées actives (dossiers rules), environnement déjà utilisé seulement
     "releve.txt", "controle.txt",  # sorties des tâches planifiées, écrites à leur premier passage
     "resume.md",      # résumé d'un passage des tests de comportement (tests-comportement/resultats/)
     "MEMORY.md",      # index de la mémoire d'une section, dans le dossier de Claude Code

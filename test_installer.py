@@ -6,6 +6,7 @@ simulés. Aucune installation réelle, aucune écriture dans le vrai ~/.claude, 
 import contextlib
 import io
 import json
+import os
 import shutil
 import sys
 import tempfile
@@ -341,7 +342,7 @@ def cas():
 
 
 def cas_v2():
-    """Ajouts de la v2 : accueil (configuration, --oui, --sans, --seulement, import temporaire des anciennes règles)."""
+    """Ajouts de la v2 : accueil (configuration, --oui, --sans, --seulement, anciennes règles gardées actives)."""
     with tempfile.TemporaryDirectory() as tmp:
         T = Path(tmp)
 
@@ -395,11 +396,12 @@ def cas_v2():
                 and cfg["etapes"]["evaluation"]["statut"] == "fait" and "bilan tous les 15 jours" in out
                 and "Remplacer les chemins" not in out, out)
 
-        # 17. Environnement déjà utilisé : ancien global et ancien commun gardés actifs par import temporaire.
+        # 17. Environnement déjà utilisé : ancien global et ancien commun gardés actifs dans les dossiers de règles
+        # chargés par Claude Code ; le global et le commun installés restent identiques à leur source.
         t = T / "ancien env"
         racine, depot, home = monter(t)
         (home / ".claude").mkdir()
-        (home / ".claude" / "CLAUDE.md").write_text("# mes règles\n- règle perso\n", encoding="utf-8")
+        (home / ".claude" / "CLAUDE.md").write_text("# mes règles\n- règle perso\n@notes/perso.md\n", encoding="utf-8")
         racine.mkdir(exist_ok=True)
         (racine / "CLAUDE.md").write_text("# commun perso\n", encoding="utf-8")
         cfgf = home / ".la-gardienne" / "installation.json"
@@ -409,30 +411,34 @@ def cas_v2():
         code, out = lancer(depot, racine, home, Simu(), "--oui")
         g_txt = (home / ".claude" / "CLAUDE.md").read_text(encoding="utf-8")
         c_txt = (racine / "CLAUDE.md").read_text(encoding="utf-8")
-        ancien_g = home / ".claude" / installer.NOM_ANCIEN
+        ancien_g = home / ".claude" / "rules" / "anciennes-regles-globales.md"
+        ancien_c = racine / ".claude" / "rules" / "anciennes-regles-communes.md"
         cfg = json.loads(cfgf.read_text(encoding="utf-8"))
-        verifie("ancien global : copié, importé, sauvegardé", code == 0
-                and ancien_g.read_text(encoding="utf-8") == "# mes règles\n- règle perso\n"
-                and g_txt.startswith("# global\n") and installer.MARQUE_IMPORT in g_txt
-                and g_txt.rstrip("\n").endswith(installer.ligne_import(ancien_g))
-                and installer.retirer_import(g_txt) == "# global\n"
-                and "dossier\\ " not in g_txt and "ancien\\ env" in g_txt
-                and len(list((racine / "gardienne" / "sauvegardes").rglob("CLAUDE.md"))) == 2, out)
-        verifie("ancien commun : importé ; configuration notée", installer.import_present(c_txt)
-                and (racine / installer.NOM_ANCIEN).read_text(encoding="utf-8") == "# commun perso\n"
-                and len(cfg["imports_temporaires"]) == 2, out)
+        a_txt = ancien_g.read_text(encoding="utf-8") if ancien_g.exists() else ""
+        verifie("ancien global : dans ~/.claude/rules, en-tête temporaire, import relatif rendu absolu ; global = source",
+                code == 0 and g_txt == "# global\n" and a_txt.startswith("# Anciennes règles globales : temporaire, "
+                "retiré par la gardienne à la fin de la régularisation")
+                and "- règle perso\n" in a_txt
+                and installer.ligne_import(home / ".claude" / "notes" / "perso.md") in a_txt
+                and "\n@notes/perso.md" not in a_txt
+                and len(list((racine / "gardienne" / "sauvegardes").rglob("CLAUDE.md"))) == 2, out + a_txt)
+        verifie("ancien commun : dans <racine>/.claude/rules ; commun = source ; configuration notée",
+                c_txt == "# commun <GARDIENNE>\n".replace("<GARDIENNE>", (racine / "gardienne").as_posix())
+                and ancien_c.read_text(encoding="utf-8").endswith("\n\n# commun perso\n")
+                and sorted(x["fichier"] for x in cfg["anciennes_regles"]) == sorted([str(ancien_g), str(ancien_c)]),
+                out + c_txt)
         avant = instantane(home), instantane(racine / "gardienne" / "sauvegardes")
         simu = Simu(taches=TOUTES_TACHES, statut_git="")
         code, out = lancer(depot, racine, home, simu, "--oui")
-        verifie("relance : import gardé, rien de refait", code == 0 and avant == (instantane(home),
-                instantane(racine / "gardienne" / "sauvegardes")) and "import temporaire des anciennes règles en place" in out, out)
-        # Source du global changée : nouveau texte, même import, ancien contenu inchangé.
+        verifie("relance : rien de refait", code == 0 and avant == (instantane(home),
+                instantane(racine / "gardienne" / "sauvegardes")) and "déjà à jour" in out, out)
+        # Source du global changée : nouveau global copié, anciennes règles inchangées (pas recopiées comme « ancien »).
         (depot / "comportement-general" / "CLAUDE-global.md").write_text("# global v2\n", encoding="utf-8")
         code, out = lancer(depot, racine, home, Simu(taches=TOUTES_TACHES), "--oui")
         g2 = (home / ".claude" / "CLAUDE.md").read_text(encoding="utf-8")
-        verifie("source changée : import reporté", code == 0 and installer.retirer_import(g2) == "# global v2\n"
-                and g2.count(installer.MARQUE_IMPORT) == 1 and installer.ligne_import(ancien_g) in g2
-                and ancien_g.read_text(encoding="utf-8") == "# mes règles\n- règle perso\n", out)
+        verifie("source changée : global remplacé, anciennes règles inchangées", code == 0 and g2 == "# global v2\n"
+                and ancien_g.read_text(encoding="utf-8") == a_txt
+                and len(list((home / ".claude" / "rules").iterdir())) == 1, out)
         # Mode neuf, ancien global présent, import refusé (--sans ancien) : remplacé, rappel dans la liste finale.
         t = T / "ancienrefus"
         racine, depot, home = monter(t)
@@ -441,7 +447,7 @@ def cas_v2():
         code, out = lancer(depot, racine, home, Simu(), "--oui", "--garder-ancien", "--sans", "ancien")
         verifie("import refusé : remplacé et rappelé", code == 0
                 and (home / ".claude" / "CLAUDE.md").read_text(encoding="utf-8") == "# global\n"
-                and not (home / ".claude" / installer.NOM_ANCIEN).exists()
+                and not (home / ".claude" / "rules").exists()
                 and "Anciennes règles remplacées" in out.split("À faire à la main")[1], out)
 
         # 18. Pas de terminal pour répondre : chaque question vaut refus, sans plantage.
@@ -460,12 +466,21 @@ def cas_v2():
             builtins.input = vrai_input
         verifie("sans terminal : refus et valeur par défaut", r1 is False and r2 == "D" and "--oui" in buf.getvalue())
 
-        # 19. Fonctions d'import temporaire : retrait exact, ajout idempotent.
-        base = "# a\n- r\n"
-        avec = installer.ajouter_import(base, Path("C:/x y/CLAUDE-avant-gardienne.md"))
-        verifie("import temporaire : ajout puis retrait à l'identique", installer.retirer_import(avec) == base
-                and installer.ajouter_import(avec, Path("C:/x y/CLAUDE-avant-gardienne.md")) == avec
-                and "x\\ y" in avec and installer.retirer_import(base) == base)
+        # 19. Imports des anciennes règles rendus absolus : relatifs seulement, hors code, CRLF toléré.
+        d = Path("C:/x y/.claude")
+        texte = ("- voir @regles/a.md, puis @../b\\ c.md.\n@~/.claude/z.md\n@C:/abs.md\n@nom\n"
+                 "`@code/x.md`\n```\n@bloc/y.md\n```\n- collé mot@dossier/x\r\n@rr/r.md\r\n")
+        res = installer.imports_absolus(texte, d)
+        attendu_a = installer.ligne_import(Path(os.path.normpath(d / "regles/a.md")))
+        attendu_b = installer.ligne_import(Path(os.path.normpath(d / "../b c.md")))
+        verifie("imports relatifs rendus absolus (ponctuation gardée), le reste inchangé",
+                f"voir {attendu_a}, puis {attendu_b}.\n" in res and "\n@~/.claude/z.md\n@C:/abs.md\n@nom\n" in res
+                and "`@code/x.md`" in res and "\n@bloc/y.md\n" in res and "mot@dossier/x" in res
+                and installer.ligne_import(Path(os.path.normpath(d / "rr/r.md"))) + "\r\n" in res, res)
+        verifie("options d'essai : vides pour le vrai dossier personnel, sinon fichiers du dossier simulé",
+                installer.args_controle(Path.home()) == [] and installer.args_registre(Path.home()) == []
+                and installer.args_registre(T) == ["--claude-json", str(T / installer.APPROBATIONS)]
+                and installer.args_controle(T)[-2:] == ["--sessions-dir", str(T / "AppData" / "Local" / "Claude-Data")])
         h = T / "h"
         inst = installer.Installateur(T, h / "Claude Code", h / "Claude Code" / "gardienne", h, True, Simu())
         inst2 = installer.Installateur(T, Path("D:/Travail/IA"), Path("D:/Travail/IA/gardienne"), h, True, Simu())
@@ -492,7 +507,8 @@ def cas_corrections():
         simu = Simu(statut_git="?? REGISTRE.md\n")
         code, out = lancer(depot, racine, home, simu, "--oui", "--sans", "taches")
         gen = [c for c in simu.commandes if len(c) > 1 and str(c[1]).endswith("generer_registre.py")]
-        verifie("registre : generer_registre.py lancé, REGISTRE.md ajouté puis commit", code == 0 and gen
+        verifie("registre : generer_registre.py lancé (approbations du dossier personnel simulé), REGISTRE.md ajouté "
+                "puis commit", code == 0 and gen and gen[0][-2:] == ["--claude-json", str(home / installer.APPROBATIONS)]
                 and ["git", "-C", str(depot), "add", "--", "REGISTRE.md"] in simu.commandes
                 and any("commit" in c for c in simu.commandes), out)
         code, out = lancer(depot, racine, home, Simu(), "--essai", "--sans", "registre")
