@@ -143,6 +143,11 @@ with tempfile.TemporaryDirectory() as d:
     (fs / "local_vieille.json").write_text(json.dumps({"cwd": str(s1bot), "isArchived": True, "title": "Vieille"}), encoding="utf-8")
     c, out, err = lance("--toutes", "--sessions-dir", T / "fiches")
     verifie("dossiers : archivée ignorée", "dossier partagé" not in out, out + err)
+    (fs / "local_planif.json").write_text(json.dumps({"cwd": str(s1bot), "isArchived": False, "title": "Planifiée",
+                                                      "scheduledTaskId": "tache-x"}), encoding="utf-8")
+    c, out, err = lance("--toutes", "--sessions-dir", T / "fiches")
+    verifie("dossiers : tâche planifiée ignorée", "dossier partagé" not in out, out + err)
+    (fs / "local_planif.json").unlink()
     (fs / "local_fille.json").write_text(json.dumps({"cwd": str(s1bot).upper() + "\\", "isArchived": False,
                                                      "title": "Fille"}), encoding="utf-8")
     c, out, err = lance("--toutes", "--sessions-dir", T / "fiches")

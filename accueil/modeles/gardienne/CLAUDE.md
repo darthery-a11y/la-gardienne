@@ -5,6 +5,7 @@
 
 ## Démarrage (premier message, « démarre », ou après un /clear)
 - Lancer `python modele/accueil/accueil.py etat`. Accueil non fini → reprendre `modele/accueil/ACCUEIL.md` à l'étape indiquée, avant tout autre travail. Accueil fini → dire en une phrase ce qui attend (`modele/ETAT.md`, relevé reçu), sans question.
+- Après un /clear : lire d'abord `modele/REPRISE.md` (réécrit avant chaque /clear, vidé en fin de tâche) ; `modele/ETAT.md` seulement pour un point ouvert ou un rendez-vous.
 - `etat` liste des anciennes règles gardées actives → la régularisation n'est pas finie : `modele/accueil/REGULARISATION.md`. `etat` signale un fichier d'anciennes règles ABSENT → me le dire avant toute autre chose : ces règles ne sont plus chargées ; le remettre depuis les sauvegardes, après mon accord.
 
 ## Évaluation des règles

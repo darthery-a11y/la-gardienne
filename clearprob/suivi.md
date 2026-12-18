@@ -1,2 +1,2 @@
-# Module clearprob — propositions reçues et origine (format : date · client · proposition ou origine · décision)
+# Module clearprob — propositions reçues et origine (format : date · client · proposition ou origine · décision ; facultatif : · écarté : X, parce que Y ; puis, ajouté plus tard à la ligne, · remplacée le JJ/MM/AAAA par …)
 - d'origine · étapes, critères et emplacements de `SKILL.md` présents à l'installation · skill de déploiement d'une gardienne vierge, à contrôler au fil de l'usage (`../ORIGINE.md`)

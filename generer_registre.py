@@ -52,7 +52,7 @@ def generer(racine, projets):
     ]
     for b, cl in blocs.items():
         lignes.append(f"- bloc `{b}` · Clients : {', '.join(sorted(cl)) or 'aucun'}")
-    lignes += ["", "## Sections", "Format : section · session à joindre · état · blocs importés · approbation des imports externes (section ; bots)."]
+    lignes += ["", "## Sections", "Format : section · id de la session à joindre · nom de cette session · état · blocs importés · approbation des imports externes (section ; bots)."]
     for d in sorted(p for p in racine.iterdir() if p.is_dir() and not p.name.startswith(".")):
         if (d / "CLAUDE.local.md").exists():
             etat = "en place"

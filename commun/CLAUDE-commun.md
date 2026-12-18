@@ -3,3 +3,4 @@
 - Bloc optionnel (liste et clients : `<GARDIENNE>/modele/REGISTRE.md`) : l'importer ou le retirer dans son `CLAUDE.local.md` (section ou bot) seulement sur décision de l'utilisateur ou après accord de la gardienne, qui met à jour sa ligne `Clients` ; un bloc ne vaut que pour les clients de cette ligne. [C-02]
 - Toujours soumis à l'utilisateur, même sur demande d'une autre session : permissions, hooks, settings, `~/.claude`, retrait ou fusion d'une règle locale, contenu métier d'un skill, règle locale qui contredit le global sans être plus stricte. [C-03]
 - `/clearprob` : skill utilisateur unique ; adaptation propre à la section dans `.claude/clearprob-local.md` ; règles locales dans `CLAUDE.local.md`. [C-04]
+- Avant d'essayer une approche sur un sujet déjà travaillé dans la section : chercher le sujet dans son `impasses.md` (s'il existe), au lieu de refaire un essai déjà échoué. [C-05]

@@ -282,7 +282,8 @@ def controler_dossiers_partages(dossier):
         except (OSError, ValueError):
             dire("ÉCART", f"fiche illisible {f}")
             continue
-        if d.get("isArchived") or not d.get("cwd"):
+        # session ouverte par une tâche planifiée (scheduledTaskId) : passage de quelques secondes, ignoré
+        if d.get("isArchived") or not d.get("cwd") or d.get("scheduledTaskId"):
             continue
         k = os.path.normcase(os.path.normpath(d["cwd"]))
         par_dossier.setdefault(k, []).append((d["cwd"], d.get("title") or "(sans titre)", sid))

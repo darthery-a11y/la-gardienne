@@ -58,6 +58,7 @@ Pendant la régularisation, la gardienne publie le global et le commun normaleme
 | `recalcul_k.py`, `estimations.md` | **expérimental** : méthode d'estimation du coût en tokens d'une opération, calculée à la main, et recalcul du coefficient k d'après les estimations notées (affiche, n'écrit rien) |
 | `tests-comportement/` | jeu de questions fixes pour tester le global en session neuve |
 | `ARCHITECTURE.md`, `PROTOCOLE.md` | cadre et procédures de la gardienne |
+| `ETAT.md`, `REPRISE.md` | points ouverts et rendez-vous de la gardienne ; reprise de sa tâche en cours après un `/clear` |
 | `ORIGINE.md` | ce que veut dire la mention « d'origine » des règles livrées |
 
 Les règles sont rédigées en français et à la première personne de l'utilisateur (« je » = l'utilisateur, « tu » = Claude).
@@ -183,9 +184,9 @@ Les lignes `Clients` des blocs livrés nomment des sections fictives (`gardienne
 ## Fin de projet : demander « fini ? »
 Demandez **« fini ? »** à Claude dans deux cas : quand le projet vous semble terminé, et quand la session vous annonce que le travail est abouti. C'est le signal du contrôle de fin de projet prévu par les règles générales. Claude vérifie alors le projet entier, pas seulement le dernier changement : chaque point demandé est fait, ce qui se teste est testé, rien ne se contredit ni ne renvoie à un fichier disparu, et rien n'est resté non enregistré. Il règle ou propose en une fois ce qu'il trouve, puis annonce « fini » en disant ce qu'il a contrôlé et ce qu'il n'a pas pu contrôler.
 
-Si la tâche a demandé des détours, des erreurs ou des corrections, Claude lance ensuite lui-même `/clearprob`. C'est le seul cas où il le fait : il vous propose les règles à retenir, et c'est vous qui choisissez lesquelles garder. Sinon, il ne le propose pas.
+Si la tâche a demandé des détours, des erreurs ou des corrections, Claude lance ensuite lui-même `/clearprob`. C'est le seul cas où il le fait : il vous propose les règles à retenir, et c'est vous qui choisissez lesquelles garder. Sinon, il ne le propose pas. Un essai qui a échoué sans donner de règle réutilisable est noté, après accord, dans `impasses.md` à la racine de la section (40 lignes au plus) ; avant un nouvel essai sur le même sujet, la session le consulte, pour ne pas refaire un essai déjà échoué.
 
-Ensuite seulement, videz la discussion avec `/clear` pour repartir d'une discussion vide, moins coûteuse. Si c'est utile, la session pourra vous proposer avant une phrase de relance, à coller après le `/clear` pour reprendre là où vous en étiez.
+Ensuite seulement, videz la discussion avec `/clear` pour repartir d'une discussion vide, moins coûteuse. Si c'est utile, la session pourra vous proposer avant une phrase de relance, à coller après le `/clear` pour reprendre là où vous en étiez. La gardienne, elle, réécrit avant chaque `/clear` son fichier `modele/REPRISE.md` (tâche, fait, reste, points d'attention, coût en cours ; 25 lignes au plus) et le lit d'abord après : rien à coller.
 
 ## Les commandes `/clearprob` et `/skiller`
 Deux skills lancés par vous, en tapant la commande dans une session Claude Code ; seule exception, `/clearprob` lancé par Claude lors du contrôle de fin de projet (ci-dessus). Ils ne changent rien sans votre accord.

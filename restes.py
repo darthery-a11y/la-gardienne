@@ -56,6 +56,7 @@ EXCEPTIONS_CHEMINS = [
     "briefs/*",       # dossier de délégation propre à chaque projet (règles à la demande, partie Délégation)
     "rapports/*",     # idem
     "journal.log",    # journal de la tâche d'un bot, dans le dossier du bot
+    "impasses.md",    # essais échoués de chaque section, créé à la première entrée (C-05, /clearprob)
     "Claude Code/",   # dossier parent de toutes les sections, cité comme lieu, pas comme fichier
     # Squelette : fichiers cités qui n'existent qu'après coup ou ailleurs, pas des renvois cassés.
     "*anciennes-regles-*.md",  # anciennes règles gardées actives (dossiers rules), environnement déjà utilisé seulement

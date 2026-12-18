@@ -33,6 +33,8 @@ Pour chaque événement : cause racine (pas le symptôme), puis une règle **act
 - **Non évidente** : un Claude par défaut ne le ferait pas spontanément.
 - **Vérifiée** : issue d'un fait observé, pas d'une supposition.
 - **Nouvelle** : absente des règles déjà chargées (global, commun, blocs importés) et de celles lues en A.
+- Événement écarté seulement parce qu'il ne servira pas ailleurs, mais qui est un essai échoué vérifié → l'inscrire, après accord, dans `impasses.md` de la section, au lieu de le perdre.
+- `impasses.md` : à la racine de la section (`<RACINE>/<section>/impasses.md`), créé à la première entrée, ajout en fin de fichier ; une ligne : `- JJ/MM/AAAA · sujet · essayé : X · échec : Y`.
 
 ## A — Arbitrer (emplacement et doublons)
 Lire d'abord : `CLAUDE.local.md` (partie `## CLEARprob`), `MEMORY.md` du projet, skills concernés.
@@ -50,6 +52,7 @@ Lire d'abord : `CLAUDE.local.md` (partie `## CLEARprob`), `MEMORY.md` du projet,
 | Fait ou décision ponctuels | mémoire projet, pas une compétence |
 - Règle proche existante → **fusionner ou préciser**, jamais ajouter à côté.
 - Partie `## CLEARprob` pleine → fusionner deux règles ou retirer la moins utile (le proposer).
+- `impasses.md` au-delà de 40 lignes → proposer : fusionner celles d'un même sujet ; transformer en règle une impasse rencontrée deux fois ; retirer celles dont la cause a disparu (outil ou version changés). Jamais plus de 40 lignes.
 
 ## R — Ranger (après accord)
 1. Proposer, une ligne par compétence : règle · emplacement · action (ajout / fusion / transmission / retrait / observation).
