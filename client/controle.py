@@ -155,6 +155,10 @@ def controler_imports(dossier, section, modele, blocs, prefixe=""):
             if not ok:
                 dire("ÉCART", f"{prefixe}{fichier} : espace non échappé dans {brut}")
                 continue
+            # Claude Code ne charge pas un import écrit avec « \ » comme séparateur (constaté à l'essai)
+            if re.search(r"\\(?! )", brut[1:]):
+                dire("ÉCART", f"{prefixe}{fichier} : barre oblique inverse dans {brut} (non chargé ; écrire avec /)")
+                continue
             if not cible.exists():
                 dire("ÉCART", f"{prefixe}{fichier} : cible absente {brut}")
                 continue

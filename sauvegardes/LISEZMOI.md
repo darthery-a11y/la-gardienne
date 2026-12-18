@@ -7,7 +7,7 @@ Un point de retour permet de tout remettre comme avant une opération risquée q
 Les points sont rangés dans `<GARDIENNE>/sauvegardes/<nom>/`, hors du dépôt `modele/`. Les commandes ci-dessous se lancent depuis `<GARDIENNE>`.
 
 ## Créer un point
-1. Enregistrer `modele/` (aucun fichier non enregistré : `git -C modele status`), puis poser le marqueur : `git -C modele tag <marqueur>`.
+1. Enregistrer `modele/` (aucun fichier non enregistré : `git -C modele status`). `creer` pose le marqueur git sur la version enregistrée s'il n'existe pas (il le garde s'il existe ; refus clair si le dépôt est introuvable).
 2. Écrire la liste des fichiers et dossiers hors git à couvrir, un chemin absolu par ligne (lignes en `#` ignorées), par exemple `sauvegardes/sources-<nom>.txt`.
 3. Voir ce qui serait copié, sans rien écrire : `python modele/sauvegardes/restaurer.py creer <nom> --sources sauvegardes/sources-<nom>.txt --tag <marqueur> --essai`
 4. Puis la même commande sans `--essai`.
@@ -26,4 +26,4 @@ Ne sont jamais couverts : les approbations d'imports externes dans `~/.claude.js
 3. Ensuite : `python modele/client/controle.py --toutes`, puis `python modele/generer_registre.py`. Une session déjà ouverte garde les anciennes règles jusqu'à son `/clear`.
 
 ## Tests
-`python modele/sauvegardes/test_restaurer.py` → « OK » (cas construits : fichier modifié, disparu, ajouté, fichier prévu absent puis créé, dossier `.venv` exclu, fichier ajouté et modifié dans git, journal gardé, essai de création sans écriture).
+`python modele/sauvegardes/test_restaurer.py` → « OK » (cas construits : fichier modifié, disparu, ajouté, fichier prévu absent puis créé, dossier `.venv` exclu, fichier ajouté et modifié dans git, journal gardé, essai de création sans écriture, marqueur posé s'il manque, gardé s'il existe, dépôt introuvable refusé).

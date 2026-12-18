@@ -50,7 +50,8 @@ with tempfile.TemporaryDirectory() as d:
     s1bot = bot(s1, "bot", f"# bot\n{imp('b.md')}\n")                                   # bot : import admis par sa section
     s2 = section("S2", f"# local\n{imp('b.md')}\n")                                     # interdit, manquant, non approuvé
     s3 = section("S3", f"# local\n{imp('a.md', echappe=False)}\n")                      # espace non échappé
-    s4 = section("S4", "# local\n")                                                     # racine sans import
+    s5 = section("S5", "# local\n@" + str((modele / "blocs" / "a.md").resolve()).replace(" ", "\\ ") + "\n")  # séparateurs « \ »
+    s4 = section("S4", "# local\n")                                                   # racine sans import
     s4botc = bot(s4, "botc", f"# bot\n{imp('c.md')}\n")                                 # bot nommé « S4/botc » dans Clients
     s4botd = bot(s4, "botd", f"# bot\n{imp('b.md')}\n")                                 # bot : import interdit
     projets = {cle(p): {"hasClaudeMdExternalIncludesApproved": True} for p in (s1, s1bot, s4, s4botc, s4botd)}
@@ -77,6 +78,7 @@ with tempfile.TemporaryDirectory() as d:
         "S1": (0, ["règles lues à la demande identique", "lecture des règles à la demande autorisée", "bot bot : import autorisé : b.md"]),
         "S2": (1, ["import interdit : b.md", "bloc manquant : a.md", "imports externes non approuvés"]),
         "S3": (1, ["espace non échappé"]),
+        "S5": (1, ["barre oblique inverse"]),
         "S4": (1, ["bot botc : import autorisé : c.md", "bot botd : import interdit : b.md"]),
     }
     for nom, (code, motifs) in attendus.items():

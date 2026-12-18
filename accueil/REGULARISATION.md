@@ -25,12 +25,11 @@ Point de départ attendu, posé par l'accueil (`ACCUEIL.md`) : l'ancien global (
    `python <GARDIENNE>/modele/accueil/inventaire.py --sortie <GARDIENNE>/regularisation/<JJ-MM-AAAA> --oui`
    Les racines et le dossier de la gardienne sont lus dans la configuration. Sinon : `--racine DIR` (répétable) et `--gardienne DIR`.
 2. Relire `point-de-retour.txt`. On y trouve les fichiers de règles, les fichiers importés, les skills, les commandes, les agents et les dossiers de mémoire. Les réglages (`settings*.json`) n'y sont pas : ils peuvent contenir des secrets, et cette procédure ne les modifie pas. Ajouter à la main tout fichier que le plan touchera et qui manquerait.
-3. Créer le point de retour, dans cet ordre, depuis `<GARDIENNE>` (mode d'emploi : `modele/sauvegardes/LISEZMOI.md`). `restaurer.py` ne pose pas lui-même le marqueur git : il note seulement son nom. Sans marqueur, `verifier` et `appliquer` s'arrêtent sur une erreur de git.
+3. Créer le point de retour, dans cet ordre, depuis `<GARDIENNE>` (mode d'emploi : `modele/sauvegardes/LISEZMOI.md`). `restaurer.py creer` pose le marqueur git sur la version enregistrée s'il manque (il le garde s'il existe déjà) ; d'où le point 1 : une modification non enregistrée ne serait pas dans le point de retour.
    1. `git -C modele status --short` : la sortie doit être vide. Sinon, montrer les fichiers à l'utilisateur et, avec son accord, les enregistrer (`git -C modele add -A`, puis `git -C modele -c user.name="La gardienne" -c user.email=gardienne@local commit -m "Avant régularisation"` ; l'identité donnée évite l'échec sur un poste où git n'a pas de nom configuré).
-   2. Poser le marqueur : `git -C modele tag avant-regularisation-<JJ-MM-AAAA>`. Contrôle : `git -C modele tag --list avant-regularisation-<JJ-MM-AAAA>` affiche ce nom.
-   3. Voir ce qui sera copié, sans rien écrire : `python modele/sauvegardes/restaurer.py creer avant-regularisation-<JJ-MM-AAAA> --sources regularisation/<JJ-MM-AAAA>/point-de-retour.txt --tag avant-regularisation-<JJ-MM-AAAA> --essai`
-   4. La même commande sans `--essai`.
-4. **Vérifier** : `python modele/sauvegardes/restaurer.py verifier avant-regularisation-<JJ-MM-AAAA>` ne doit signaler aucun écart (ni dans les fichiers, ni dans `modele/`). Comparer le nombre de fichiers copiés au nombre de lignes de la liste. Sans cette vérification, on ne va pas plus loin. Erreur de git à cette étape : le marqueur manque (revenir au point 3.2), le point de retour déjà créé reste bon.
+   2. Voir ce qui sera copié, sans rien écrire : `python modele/sauvegardes/restaurer.py creer avant-regularisation-<JJ-MM-AAAA> --sources regularisation/<JJ-MM-AAAA>/point-de-retour.txt --tag avant-regularisation-<JJ-MM-AAAA> --essai`
+   3. La même commande sans `--essai` ; contrôle : `git -C modele tag --list avant-regularisation-<JJ-MM-AAAA>` affiche ce nom.
+4. **Vérifier** : `python modele/sauvegardes/restaurer.py verifier avant-regularisation-<JJ-MM-AAAA>` ne doit signaler aucun écart (ni dans les fichiers, ni dans `modele/`). Comparer le nombre de fichiers copiés au nombre de lignes de la liste. Sans cette vérification, on ne va pas plus loin.
 
 ## 2. Inventaire
 Lire `inventaire.md` en entier. Si un fichier a changé depuis le point de retour, relancer le script.

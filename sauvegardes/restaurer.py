@@ -61,6 +61,8 @@ def creer(nom, sources, tag, base=BASE, depot=DEPOT):
     cible = os.path.join(base, nom)
     if os.path.exists(cible):
         sys.exit(f"Existe déjà : {cible}")
+    if tag:
+        poser_marqueur(depot, tag)
     os.makedirs(os.path.join(cible, "fichiers"))
     lignes, n = [], 0
     for src in sources:
@@ -112,6 +114,20 @@ def ecarts(fichiers, dossiers, absents):
 def git(depot, *args):
     return subprocess.run(["git", "-C", depot, *args], capture_output=True, text=True,
                           encoding="utf-8", check=True).stdout
+
+
+def poser_marqueur(depot, tag):
+    """Pose le marqueur git sur la version actuelle s'il n'existe pas ; existant : gardé tel quel."""
+    try:
+        existe = subprocess.run(["git", "-C", depot, "rev-parse", "-q", "--verify", f"refs/tags/{tag}"],
+                                capture_output=True, text=True).returncode == 0
+        if existe:
+            print(f"Marqueur git {tag} déjà posé : gardé")
+        else:
+            git(depot, "tag", tag)
+            print(f"Marqueur git {tag} posé sur la version actuelle de {depot}")
+    except (OSError, subprocess.CalledProcessError) as e:
+        sys.exit(f"Marqueur git {tag} impossible à poser dans {depot} : {e}. Point de retour non créé.")
 
 
 def ecarts_git(depot, tag):

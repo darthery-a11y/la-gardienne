@@ -31,9 +31,20 @@ def test():
         absent = os.path.join(src, "pas-encore.md")
         ecrire(os.path.join(depot, "PROTOCOLE.md"), "p1"); ecrire(os.path.join(depot, "observations.md"), "o1")
         os.makedirs(os.path.join(depot, "blocs")); git(depot, "init", "-q"); git(depot, "add", "-A")
-        git(depot, "commit", "-q", "-m", "init"); git(depot, "tag", "avant")
+        git(depot, "commit", "-q", "-m", "init")
 
+        # Marqueur absent → posé par creer
         r.creer("pt", [seul, dos, absent], "avant", base=base, depot=depot)
+        tags = subprocess.run(["git", "-C", depot, "tag"], capture_output=True, text=True).stdout.split()
+        assert tags == ["avant"], tags
+        # Marqueur déjà posé → gardé, sans erreur
+        r.creer("pt2", [seul], "avant", base=base, depot=depot)
+        # Dépôt absent → refus clair, aucun point de retour créé
+        try:
+            r.creer("pt3", [seul], "x", base=base, depot=os.path.join(t, "pas-un-depot"))
+            assert False, "dépôt absent : doit refuser"
+        except SystemExit as e:
+            assert "impossible à poser" in str(e) and not os.path.exists(os.path.join(base, "pt3")), e
         liste = lire(os.path.join(base, "pt", "liste.tsv"))
         assert "lourd.bin" not in liste, "le .venv doit être exclu"
 
