@@ -181,7 +181,7 @@ WINGET_PYTHON = "winget install --id Python.Python.3.13 -e --source winget"
 WINGET_CLAUDE = "winget install --id Anthropic.ClaudeCode -e --source winget"
 AIDE_CLAUDE = ("Commande `claude` introuvable. Elle sert à approuver les imports externes, à ajouter Context7 et aux "
                "tests en session neuve. Pour l'ajouter, dans PowerShell : `irm https://claude.ai/install.ps1 | iex` "
-               f"(ou `{WINGET_CLAUDE}`), puis rouvrir le terminal et relancer ce script.")
+               f"(ou `{WINGET_CLAUDE}`), puis rouvrir le terminal (ou quitter complètement l'application Claude, y compris son icône près de l'horloge, et la rouvrir) et relancer ce script.")
 BLOC_GARDIENNE = "conception-regles.md"  # bloc importé par la gardienne si elle figure sur sa ligne « Clients : »
 AIDE_CONTEXT7 = ("Context7 (facultatif, gratuit) : `claude mcp add --scope user --transport http context7 "
                  "https://mcp.context7.com/mcp`, ou dans Claude Code : `/plugin marketplace add upstash/context7` "
@@ -323,7 +323,7 @@ class Installateur:
                 code, sortie = self.s.lancer(WINGET_GIT)
                 self.dire("FAIT" if code == 0 else "ÉCHEC", "installation de git" + ("" if code == 0 else " : " + sortie.strip()[-200:]))
                 if code == 0:
-                    self.manuel.append("Rouvrir le terminal pour que git soit trouvé.")
+                    self.manuel.append("Rouvrir le terminal (ou quitter complètement l'application Claude, y compris son icône près de l'horloge) pour que git soit trouvé.")
             else:
                 self.refuse("Installer git : https://git-scm.com/download/win")
         else:

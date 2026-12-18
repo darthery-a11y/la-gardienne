@@ -685,7 +685,7 @@ class Accueil:
             return git
         self.dire("MANQUE", "git : nécessaire à l'historique des règles (publication, point de retour, restauration)")
         if not (self.s.windows() and self.s.trouver("winget")):
-            print("Installer git (https://git-scm.com/downloads), rouvrir le terminal (ou quitter complètement l'application Claude et la rouvrir), puis relancer : "
+            print("Installer git (https://git-scm.com/downloads), rouvrir le terminal (ou quitter complètement l'application Claude, y compris son icône près de l'horloge, et la rouvrir), puis relancer : "
                   + self.commande("placer --essai"))
             return None
         if not self.accord("Installer git avec `" + " ".join(installer.WINGET_GIT) + "`"):
@@ -700,7 +700,7 @@ class Accueil:
         defaut = Path(pf) / "Git" / "cmd" / "git.exe" if pf else None
         git = self.s.trouver("git") or (str(defaut) if defaut and defaut.exists() else None)
         if not git:
-            print("git installé mais pas encore trouvé : rouvrir le terminal (ou quitter complètement l'application Claude et la rouvrir), puis relancer : "
+            print("git installé mais pas encore trouvé : rouvrir le terminal (ou quitter complètement l'application Claude, y compris son icône près de l'horloge, et la rouvrir), puis relancer : "
                   + self.commande("placer --essai"))
         return git
 
