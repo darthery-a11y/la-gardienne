@@ -6,7 +6,7 @@ Cas : environnement neuf ; existant propre ; existant désordonné (session dans
 dossier disparu, projet hors racine, section sans session, plusieurs sessions actives, doublons entre
 sections, règle commune à toutes, conflit et doublon avec la gardienne, sous-projet, imports, mémoire
 en dossier temporaire, mémoire sans projet, faux secrets à masquer) ; lecture limitée des historiques ;
-rapprochement et seuil ; écriture (essai, confirmation, sauvegarde, refus).
+rapprochement et seuil ; lignes courtes de même forme (mots de contrôle) et skills de l'application ; écriture (essai, confirmation, sauvegarde, refus).
 """
 import datetime
 import io
@@ -144,6 +144,47 @@ def test_anciennes_et_courtes(base):
              f"courtes : texte identique (casse, espaces) groupé, ancien global compris {[(r['fichier'], r['groupe']) for r in g]}")
     verifier(len(s) == 2 and s[0]["groupe"] == s[1]["groupe"] != "" and s[0]["groupe"] != g[0]["groupe"],
              f"courtes : deux mots identiques groupés à part {[r['groupe'] for r in s]}")
+
+
+# ---------------------------------------------------------------- cas 2 ter : lignes courtes de même forme (essai B)
+
+def test_meme_forme(base):
+    """Essai réel : « Mot de contrôle … : ANANAS » et « … : BANANE » (et CERISE / DATTE dans deux projets) classés à
+    tort comme doublons. Lignes courtes de même forme dont seuls les mots porteurs de sens changent : pas de doublon.
+    « Réponds en français. » dans deux projets (accents justes, ou abîmés à l'identique) : doublon. Skills rangés par
+    l'application (skills/synced) : ni listés, ni dans le point de retour."""
+    home = os.path.join(base, "forme")
+    racine = os.path.join(home, "Claude Code")
+    p1, p2 = os.path.join(racine, "projet-1"), os.path.join(home, "Documents", "projet-2")
+    p3, p4 = os.path.join(racine, "projet-3"), os.path.join(racine, "projet-4")
+    ecrire(os.path.join(home, ".claude", "rules", "anciennes-regles-globales.md"),
+           "# Anciennes règles globales : temporaire\n\n- Mot de contrôle de l'ancien global : ANANAS.\n")
+    ecrire(os.path.join(racine, ".claude", "rules", "anciennes-regles-communes.md"),
+           "# Anciennes règles communes : temporaire\n\n- Mot de contrôle de l'ancien commun : BANANE.\n")
+    ecrire(os.path.join(p1, "CLAUDE.md"), "# Projet 1\n- Mot de contrôle du projet 1 : CERISE.\n- Réponds en français.\n")
+    ecrire(os.path.join(p2, "CLAUDE.md"), "# Projet 2\n- Mot de contrôle du projet 2 : DATTE.\n- Réponds en français.\n")
+    ecrire(os.path.join(p3, "CLAUDE.md"), "# Projet 3\n- RÃ©ponds en franÃ§ais.\n- Mot de contrÃ´le du projet 3 : FIGUE.\n")
+    ecrire(os.path.join(p4, "CLAUDE.md"), "# Projet 4\n- RÃ©ponds en franÃ§ais.\n- Mot de contrÃ´le du projet 4 : GOYAVE.\n")
+    session(home, p2, "p2-0000")
+    ecrire(os.path.join(home, ".claude", "skills", "mon-skill", "SKILL.md"), "---\nname: mon-skill\n---\nFaire.\n")
+    synced = os.path.join(home, ".claude", "skills", "synced", "compte_1")
+    for n in ("docx", "pdf", "xlsx"):
+        ecrire(os.path.join(synced, n, "SKILL.md"), "---\nname: " + n + "\n---\nSkill de l'application.\n")
+    i = lancer(home, [racine])
+    groupe = lambda m: [r["groupe"] for r in par_texte(i, m)]
+    for m in ("ANANAS", "BANANE", "CERISE", "DATTE", "FIGUE", "GOYAVE"):
+        verifier(groupe(m) == [""], f"même forme : « … : {m} » classé doublon {groupe(m)}")
+    fr = groupe("Réponds en français")
+    verifier(len(fr) == 2 and fr[0] == fr[1] != "", f"même forme : « Réponds en français » dans deux projets → doublon {fr}")
+    ab = groupe("RÃ©ponds en franÃ§ais")
+    verifier(len(ab) == 2 and ab[0] == ab[1] != "" and ab[0] not in fr,
+             f"même forme : accents abîmés à l'identique → doublon {ab}")
+    pr = i.point_de_retour()
+    verifier("mon-skill" in pr and "synced" not in pr, "skills : skill personnel gardé, skills de l'application exclus")
+    md = i.markdown()
+    verifier("mon-skill" in md and "synced" not in md, "skills : inventaire.md sans les skills de l'application")
+    a = inv.mots("Mot de contrôle du projet 1 : CERISE.")
+    verifier(inv.meme_regle(a, a, 0.6), "même forme : une règle est la même qu'elle-même")
 
 
 # ---------------------------------------------------------------- cas 3 : existant désordonné
@@ -434,6 +475,7 @@ def main():
         test_neuf(base)
         test_propre(base)
         test_anciennes_et_courtes(base)
+        test_meme_forme(base)
         home, racine, gardienne = test_desordre(base)
         test_historique(base)
         test_seuil(base)

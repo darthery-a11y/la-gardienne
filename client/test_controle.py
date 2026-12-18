@@ -138,7 +138,7 @@ with tempfile.TemporaryDirectory() as d:
               "S3 : session local_absent introuvable", "S3 : session hors de son dossier"]
     manquants = [m for m in motifs if m not in out]
     verifie(f"sessions.txt{', manque ' + str(manquants) if manquants else ''}", not manquants, out + err)
-    # dossiers partagés (18/12/2001) : aucun, puis une archivée dans le même dossier (ignorée), puis une active
+    # dossiers partagés : aucun, puis une archivée dans le même dossier (ignorée), puis une active
     verifie("dossiers : aucun partagé", "2 session(s) active(s), chacune dans son propre dossier" in out, out + err)
     (fs / "local_vieille.json").write_text(json.dumps({"cwd": str(s1bot), "isArchived": True, "title": "Vieille"}), encoding="utf-8")
     c, out, err = lance("--toutes", "--sessions-dir", T / "fiches")
@@ -157,6 +157,23 @@ with tempfile.TemporaryDirectory() as d:
     # aucune fiche trouvée : INFO, pas d'écart de sessions
     c, out, err = lance("--toutes", "--sessions-dir", T / "vide")
     verifie("sessions sans fiches", "contrôle sans objet" in out and "introuvable" not in out, out + err)
+
+    # programme d'ajout automatique (point 10, facultatif) : contrôleur absent, en échec, bon (contrôleurs fabriqués)
+    verif = modele / "verifier_ajout.py"
+    c, out, err = lance("--toutes", "--sessions-dir", T / "vide")
+    verifie("ajout : contrôleur absent → information, pas d'écart", "non installé (facultatif)" in out
+            and "contrôleur absent" not in out, out + err)
+    verif.write_text("import sys\nprint('ÉCHEC')\nprint('- réglages : hook non permis Stop')\nsys.exit(1)\n",
+                     encoding="utf-8")
+    c, out, err = lance("--toutes", "--sessions-dir", T / "vide")
+    verifie("ajout : contrôleur en échec → écart avec motif", c == 1 and "contrôle en échec" in out
+            and "hook non permis Stop" in out, out + err)
+    verif.write_text("print('bon')\n", encoding="utf-8")
+    c, out, err = lance("--toutes", "--sessions-dir", T / "vide")
+    verifie("ajout : contrôleur bon → OK", "programme d'ajout automatique : contrôle bon" in out
+            and "contrôle en échec" not in out, out + err)
+    lance_s1 = lance(s1)
+    verifie("ajout : non lancé sans --toutes", "Programme d'ajout automatique" not in lance_s1[1], lance_s1[1])
 
     # chemins cités par un bloc (outils partagés) : présent, présent avec espace et guillemets, absent
     outil = T / "atelier" / "aiguilleur"; outil.mkdir(parents=True)

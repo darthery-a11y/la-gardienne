@@ -24,6 +24,8 @@ Usage (depuis le dossier du dépôt, ou <gardienne>/modele une fois le dépôt p
                                                      (NOM : gemini, groq, cloudflare-compte, cloudflare-jeton,
                                                      ou cloudflare pour les deux) ; à lancer dans un vrai terminal
   python accueil/accueil.py tester SERVICE           appel de vérification sans dépense (gemini, groq, cloudflare)
+  python accueil/accueil.py oublier SERVICE          retire du coffre la clé d'un service (gemini, groq, cloudflare :
+                                                     identifiant de compte et jeton) ; essai, puis accord
   python accueil/accueil.py anciennes [--retirer]     anciennes règles gardées actives pendant la régularisation
                                                      (environnement existant) ; --retirer : fin de la régularisation
   python accueil/accueil.py retirer-atelier          atelier sans outil ia : retiré de la configuration et du bloc ia
@@ -34,7 +36,7 @@ Options communes : --essai (montre sans rien faire), --oui (accord déjà donné
 pour les tests ; autre que le vrai : generer_registre.py et les commandes de contrôle données
 reçoivent les fichiers de ce dossier, jamais ceux du vrai poste). Configuration : ~/.la-gardienne/installation.json (ou fichier nommé par LA_GARDIENNE_CONFIG).
 Coffre d'essai : avec --home (autre que le vrai dossier personnel), LA_GARDIENNE_CONFIG ou LA_GARDIENNE_COFFRE=faux,
-comptes, cle et tester n'ouvrent jamais le vrai coffre d'identifiants : ils utilisent un faux coffre (fichier
+comptes, cle, tester et oublier n'ouvrent jamais le vrai coffre d'identifiants : ils utilisent un faux coffre (fichier
 coffre-essai.json à côté de la configuration) et tester n'appelle aucun service. LA_GARDIENNE_COFFRE=vrai rend le
 vrai coffre (essai délibéré).
 Code de sortie : 0 si la commande va au bout, 1 si elle s'arrête ou refuse, 2 si un test de clé échoue.
@@ -87,6 +89,22 @@ REGLE_FIN = "fin"
 
 class Arret(Exception):
     pass
+
+
+# Dossiers que l'application Claude range elle-même dans ~/.claude/skills (skills fournis par l'application,
+# synchronisés depuis le compte) : ni skills personnels, ni à copier dans un point de retour.
+DOSSIERS_SKILLS_APPLICATION = {"synced"}
+
+
+def skills_personnels(dossier_skills):
+    """Sous-dossiers de ~/.claude/skills écrits par l'utilisateur ; sans les dossiers de l'application (« synced »,
+    sauf s'il contient un SKILL.md : c'est alors un vrai skill de ce nom)."""
+    d = Path(dossier_skills)
+    if not d.is_dir():
+        return []
+    return sorted((p for p in d.iterdir() if p.is_dir() and not (p.name in DOSSIERS_SKILLS_APPLICATION
+                                                                 and not (p / "SKILL.md").exists())),
+                  key=lambda p: p.name)
 
 
 # --- petit lecteur TOML (Python 3.10 n'a pas tomllib) -----------------------------------------------------
@@ -184,6 +202,16 @@ class CoffreEssai:
     def set_password(self, service, nom, valeur):
         v = self._lire()
         v[f"{service}/{nom}"] = valeur
+        self._ecrire(v)
+
+    def delete_password(self, service, nom):
+        v = self._lire()
+        if f"{service}/{nom}" not in v:
+            raise KeyError(nom)
+        del v[f"{service}/{nom}"]
+        self._ecrire(v)
+
+    def _ecrire(self, v):
         self.fichier.parent.mkdir(parents=True, exist_ok=True)
         self.fichier.write_text(json.dumps(v, ensure_ascii=False, indent=1) + "\n", encoding="utf-8")
 
@@ -393,7 +421,57 @@ class Accueil:
                 auto = False
         elif etape == "ia" and atelier:
             auto = (Path(self.cfg["atelier"]) / DOSSIER_IA / ".venv").is_dir()
+        elif etape == "imports" and self.statut("sections")[0] == "fait" and not self.sections_a_approuver():
+            return "sans-objet", "", "aucun import hors du dossier d'une section : rien à approuver"
         return ("fait", "", "constaté") if auto else ("a-faire", "", "")
+
+    # --- imports hors du dossier (approbation dans un terminal) ----------------------------------------
+    def imports_hors_dossier(self, dossier):
+        """Cibles des lignes d'import du CLAUDE.md et du CLAUDE.local.md d'une section qui sortent de son dossier.
+        Seules celles-là demandent l'approbation « Allow external CLAUDE.md file imports? » de Claude Code : un
+        import vers un fichier du dossier (la gardienne et ses blocs, dans modele/blocs) se charge sans question."""
+        dossier = Path(dossier)
+        cibles = []
+        for nom in ("CLAUDE.md", "CLAUDE.local.md"):
+            f = dossier / nom
+            if not f.exists():
+                continue
+            en_code = False
+            for ligne in f.read_bytes().decode("utf-8", errors="replace").splitlines():
+                s = ligne.strip()
+                if s.startswith("```") or s.startswith("~~~"):
+                    en_code = not en_code
+                    continue
+                if en_code:
+                    continue
+                for m in installer.IMPORT.finditer(re.sub(r"`[^`]*`", " ", ligne)):
+                    brut = m.group(1).rstrip(".,;:)")
+                    if not any(c in brut for c in "/\\.~"):
+                        continue  # mention (@nom), pas un fichier
+                    chemin = brut.replace("\\ ", " ")
+                    if chemin.startswith("~"):
+                        cible = self.home / chemin[1:].lstrip("/\\")
+                    else:
+                        cible = Path(chemin) if Path(chemin).is_absolute() else dossier / chemin
+                    try:
+                        cible.resolve().relative_to(dossier.resolve())
+                    except ValueError:
+                        cibles.append(cible)
+        return cibles
+
+    def sections_a_approuver(self):
+        """[(section de sections.toml, dossier, cibles hors du dossier)] des sections dont un import sort du dossier."""
+        res = []
+        try:
+            voulues = self.sections_voulues()
+        except (OSError, ValueError):
+            return res
+        for s in voulues:
+            d = Path(self.cfg[s["cle"]])
+            cibles = self.imports_hors_dossier(d)
+            if cibles:
+                res.append((s, d, cibles))
+        return res
 
     def anciennes_regles(self):
         """[(fichier des anciennes règles, fichier qu'il remplaçait)] notés dans la configuration par installer.py."""
@@ -454,6 +532,16 @@ class Accueil:
             "regularisation": "accueil/REGULARISATION.md",
         }[etape]
         print(f"Commande : {cmd}")
+        if etape == "imports":
+            a_approuver = self.sections_a_approuver()
+            dossiers = {str(d) for _, d, _ in a_approuver}
+            print("Approbation dans un terminal (ACCUEIL.md, partie 7), seulement pour ces dossiers :")
+            for s, d, cibles in a_approuver:
+                print(f"  {d} — import hors du dossier : {', '.join(str(c) for c in cibles[:3])}")
+            for s in self.sections_voulues():
+                if self.cfg[s["cle"]] not in dossiers:
+                    print(f"  (sans objet : {self.cfg[s['cle']]} — ses imports restent dans son dossier, chargés "
+                          "sans question)")
         return 0
 
     # --- détection -------------------------------------------------------------------------------------
@@ -472,11 +560,9 @@ class Accueil:
         regles = claude / "rules"
         if regles.is_dir() and any(regles.glob("*.md")):
             constats.append(f"règles globales en fichiers séparés : {regles}")
-        skills = claude / "skills"
-        if skills.is_dir():
-            noms = sorted(p.name for p in skills.iterdir() if p.is_dir())
-            if noms:
-                constats.append(f"skills personnels : {', '.join(noms)}")
+        noms = [p.name for p in skills_personnels(claude / "skills")]
+        if noms:
+            constats.append(f"skills personnels : {', '.join(noms)}")
         for nom in ("agents", "commands"):
             d = claude / nom
             if d.is_dir() and any(d.iterdir()):
@@ -599,7 +685,7 @@ class Accueil:
             return git
         self.dire("MANQUE", "git : nécessaire à l'historique des règles (publication, point de retour, restauration)")
         if not (self.s.windows() and self.s.trouver("winget")):
-            print("Installer git (https://git-scm.com/downloads), rouvrir le terminal, puis relancer : "
+            print("Installer git (https://git-scm.com/downloads), rouvrir le terminal (ou quitter complètement l'application Claude et la rouvrir), puis relancer : "
                   + self.commande("placer --essai"))
             return None
         if not self.accord("Installer git avec `" + " ".join(installer.WINGET_GIT) + "`"):
@@ -614,7 +700,7 @@ class Accueil:
         defaut = Path(pf) / "Git" / "cmd" / "git.exe" if pf else None
         git = self.s.trouver("git") or (str(defaut) if defaut and defaut.exists() else None)
         if not git:
-            print("git installé mais pas encore trouvé : rouvrir le terminal (ou l'application), puis relancer : "
+            print("git installé mais pas encore trouvé : rouvrir le terminal (ou quitter complètement l'application Claude et la rouvrir), puis relancer : "
                   + self.commande("placer --essai"))
         return git
 
@@ -690,13 +776,17 @@ class Accueil:
                         "Lancer d'abord " + self.commande("placer --essai") + " puis --oui : il crée l'historique "
                         "(et propose d'installer git s'il manque).")
         claude = self.home / ".claude"
+        # Skills : chaque skill personnel, jamais le dossier entier (l'application Claude y range ses propres skills,
+        # des centaines de fichiers : « synced »).
         candidats = [claude / "CLAUDE.md", claude / "regles-a-la-demande.md", claude / "settings.json",
-                     claude / "skills", Path(self.cfg["racine"]) / "CLAUDE.md"]
+                     *skills_personnels(claude / "skills"), Path(self.cfg["racine"]) / "CLAUDE.md"]
         sources = [c for c in candidats if c.exists()]
-        # Fichiers des anciennes règles créés ensuite par installer.py : notés absents, pour qu'un retour en arrière
-        # les mette de côté (sinon les anciennes règles seraient chargées deux fois).
+        # Fichiers des anciennes règles et des skills de la gardienne créés ensuite par installer.py : notés absents,
+        # pour qu'un retour en arrière les mette de côté (sinon les anciennes règles seraient chargées deux fois).
         bases = {"home": self.home, "racine": Path(self.cfg["racine"])}
-        sources += [bases[b] / rel for b, rel, _ in installer.ANCIENS.values() if not (bases[b] / rel).exists()]
+        apres = [bases[b] / rel for b, rel, _ in installer.ANCIENS.values()]
+        apres += [self.home / rel for _, b, rel in installer.COPIES if b == "home" and rel.startswith(".claude/skills/")]
+        sources += [c for c in apres if not c.exists() and not any(c.is_relative_to(s) for s in sources)]
         liste = g / "sauvegardes" / f"sources-{self.POINT}.txt"
         print(f"Point de retour « {self.POINT} » : marqueur git sur {m}, copie de {len(sources)} élément(s) :")
         for c in sources:
@@ -820,6 +910,7 @@ class Accueil:
         idx = [i for i, l in enumerate(lignes) if not l.startswith("#") and l.split("·")[0].strip() == section]
         if idx and lignes[idx[0]] == ligne:
             self.dire("OK", f"session déjà enregistrée : {ligne}")
+            self.dire_titre(racine / section, nom)
             return 0
         autres = [l for l in lignes if not l.startswith("#") and l.count("·") >= 2 and l.split("·")[1].strip() == ident]
         if autres and not idx:
@@ -844,9 +935,30 @@ class Accueil:
         self.dire("FAIT", "session enregistrée")
         if git:
             self.enregistrer_git(git, f"Session enregistrée : {section}")
+        self.dire_titre(racine / section, nom)
         if self.statut("sessions")[0] == "fait":
             self.marquer("sessions")
         return 0
+
+    def titre_session(self, dossier, nom):
+        """Titre à donner à la session d'une section : « La gardienne », le nom du dossier de l'atelier, sinon nom."""
+        for cle, titre in (("gardienne", "La gardienne"), ("atelier", None)):
+            v = self.chemin(cle)
+            try:
+                if v and v.resolve() == Path(dossier).resolve():
+                    return titre or v.name
+            except OSError:
+                pass
+        return nom
+
+    def dire_titre(self, dossier, nom):
+        """L'application titre une session d'après son premier message (« démarre ») : la renommer."""
+        if self.essai:
+            return
+        t = self.titre_session(dossier, nom)
+        print(f"Titre de la session : « {t} ». L'application l'a tiré du premier message ; renommer la session : "
+              "Claude le fait s'il a un outil pour changer le titre d'une session, sinon l'utilisateur, par le menu "
+              "« … » de la session dans la liste, si l'option apparaît.")
 
     def enregistrer_git(self, git, message):
         """Régénère REGISTRE.md, puis commite sessions.txt et REGISTRE.md (sinon restes.py les signale « non
@@ -944,6 +1056,37 @@ class Accueil:
             kr.set_password(SERVICE_COFFRE, n, valeur)
             self.dire("FAIT", f"{n} enregistrée dans le coffre d'identifiants (service {SERVICE_COFFRE})")
         return 0
+
+    def cmd_oublier(self, service):
+        """Retire du coffre la clé d'un service (cloudflare : identifiant de compte et jeton). Rien n'est affiché de
+        la valeur ; essai, puis accord, comme les autres commandes qui écrivent."""
+        noms = {"gemini": ["gemini"], "groq": ["groq"], "cloudflare": ["cloudflare-compte", "cloudflare-jeton"]}.get(service)
+        if not noms:
+            raise Arret("service inconnu : gemini, groq ou cloudflare.")
+        kr = self.s.coffre()
+        if kr is None:
+            return self.sans_coffre(f"oublier {service}")
+        if getattr(self.s, "coffre_essai", None):
+            print(f"Coffre d'essai : {self.s.coffre_essai} (le vrai coffre d'identifiants n'est pas ouvert)")
+        presents = [n for n in noms if kr.get_password(SERVICE_COFFRE, n)]
+        for n in noms:
+            if n not in presents:
+                self.dire("OK", f"{n} : absente du coffre, rien à retirer")
+        if not presents:
+            return 0
+        if not self.accord(f"Retirer du coffre d'identifiants (service {SERVICE_COFFRE}) : {', '.join(presents)}"):
+            return 0 if self.essai else 1
+        echecs = 0
+        for n in presents:
+            try:
+                kr.delete_password(SERVICE_COFFRE, n)
+                self.dire("FAIT", f"{n} retirée du coffre")
+            except Exception as e:  # coffre inaccessible ou valeur déjà partie
+                echecs += 1
+                self.dire("ÉCHEC", f"{n} : non retirée ({type(e).__name__})")
+        if not echecs:
+            print(f"Le service {service} ne sert plus jusqu'à une nouvelle clé : " + self.commande_coffre(f"cle {service}"))
+        return 1 if echecs else 0
 
     def cmd_tester(self, service):
         if service not in ("gemini", "groq", "cloudflare"):
@@ -1255,6 +1398,8 @@ def main(argv=None, sys_=None):
     sp.add_parser("comptes", parents=[commun])
     k = sp.add_parser("cle", parents=[commun])
     k.add_argument("nom")
+    o = sp.add_parser("oublier", parents=[commun])
+    o.add_argument("service", choices=["gemini", "groq", "cloudflare"])
     t = sp.add_parser("tester", parents=[commun])
     t.add_argument("service")
     i = sp.add_parser("ia", parents=[commun])
@@ -1283,6 +1428,7 @@ def main(argv=None, sys_=None):
             "comptes": lambda: acc.cmd_comptes(),
             "cle": lambda: acc.cmd_cle(a.nom),
             "tester": lambda: acc.cmd_tester(a.service),
+            "oublier": lambda: acc.cmd_oublier(a.service),
             "ia": lambda: acc.cmd_ia(a.classe_b),
             "anciennes": lambda: acc.cmd_anciennes(a.retirer),
             "retirer-atelier": lambda: acc.cmd_retirer_atelier(),

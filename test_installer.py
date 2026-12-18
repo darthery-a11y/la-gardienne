@@ -189,7 +189,7 @@ def cas():
         local = (g / "CLAUDE.local.md").read_text(encoding="utf-8")
         verifie("complet : CLAUDE.md et CLAUDE.local.md de la gardienne créés", "modele/PROTOCOLE.md" in role
                 and f"{racine.as_posix()}/CLAUDE.md" in role and "<RACINE>" not in role
-                and local.endswith("@" + str(g / "modele" / "blocs" / "conception-regles.md").replace(" ", "\\ ") + "\n")
+                and local.endswith("@" + (g / "modele" / "blocs" / "conception-regles.md").as_posix().replace(" ", "\\ ") + "\n")
                 and "Créer le CLAUDE.md" not in out.split("À faire à la main")[1], out)
         verifie("complet : commit proposé et fait", any("commit" in c for c in simu.commandes), out)
         verifie("complet : git non installé (déjà présent)", not any(c[:2] == ["winget", "install"] for c in simu.commandes))
@@ -502,6 +502,9 @@ def cas_corrections():
         fin = out.split("À faire à la main")[1]
         verifie("tâches refusées : rappel du relevé une seule fois", code == 0
                 and fin.count("releve_observations.py") == 1, fin)
+        verifie("À faire : approbation seulement pour un import hors du dossier, pas pour la gardienne, première "
+                "configuration du terminal annoncée", "sort de son dossier" in fin and "pas la gardienne" in fin
+                and "configuration de Claude Code" in fin, fin)
         (depot / "generer_registre.py").write_text("# faux\n", encoding="utf-8")
         (depot / "REGISTRE.md").write_text("# registre\n", encoding="utf-8")
         simu = Simu(statut_git="?? REGISTRE.md\n")

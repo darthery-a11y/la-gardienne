@@ -54,6 +54,9 @@ class Coffre:
     def set_password(self, service, nom, valeur):
         self.v[(service, nom)] = valeur
 
+    def delete_password(self, service, nom):
+        del self.v[(service, nom)]
+
 
 class Simu:
     def __init__(self, oui=True, terminal=False, coffre=None, http=None, saisies=(), windows=True, echec=None,
@@ -683,6 +686,103 @@ def cas_corrections(T):
             and choix_reel is None, (choix_faux, choix_vrai, choix_config, choix_reel))
 
 
+def cas_essai_vm(T):
+    """Corrections après l'essai réel en machine virtuelle : skills rangés par l'application, imports
+    à approuver seulement hors du dossier, titre des sessions, retrait d'une clé du coffre."""
+    t = T / "essai-vm"
+    depot, home = monter(t)
+    racine = home / "Claude Code"
+    claude = home / ".claude"
+    # Poste presque neuf : seuls les skills de l'application (skills/synced, des centaines de fichiers) et un skill perso.
+    for n in ("docx", "pdf", "xlsx", "pptx"):
+        f = claude / "skills" / "synced" / "compte_1" / n / "SKILL.md"
+        f.parent.mkdir(parents=True, exist_ok=True)
+        f.write_text("---\nname: " + n + "\n---\n", encoding="utf-8")
+    (claude / "skills" / "synced" / "compte_1" / "manifest.json").write_text("{}", encoding="utf-8")
+    code, out = lancer(depot, home, Simu(), "detecter")
+    verifie("essai VM : skills de l'application seuls → environnement neuf", code == 0 and "NEUF" in out
+            and "synced" not in out, out)
+    (claude / "skills" / "perso").mkdir(parents=True)
+    (claude / "skills" / "perso" / "SKILL.md").write_text("---\nname: perso\n---\n", encoding="utf-8")
+    (claude / "CLAUDE.md").write_text("# mes règles\n", encoding="utf-8")
+    code, out = lancer(depot, home, Simu(), "detecter")
+    verifie("essai VM : skills personnels sans « synced »", code == 0 and "skills personnels : perso" in out
+            and "synced" not in out, out)
+    code, out = lancer(depot, home, Simu(), "chemins", "--auto", "--avec-atelier", "--oui")
+    code, out = lancer(depot, home, Simu(), "placer", "--oui")
+    modele = racine / "gardienne" / "modele"
+    code, out = lancer(modele, home, Simu(), "point-de-retour", "--oui")
+    liste = (racine / "gardienne" / "sauvegardes" / "sources-avant-accueil.txt").read_text(encoding="utf-8").splitlines()
+    verifie("essai VM : point de retour sans les skills de l'application", code == 0
+            and str(claude / "skills" / "perso") in liste and str(claude / "skills") not in liste
+            and not any("synced" in l for l in liste), liste)
+    verifie("essai VM : skills de la gardienne notés absents (mis de côté en cas de retour)",
+            str(home / ".claude/skills/clearprob/SKILL.md") in liste
+            and str(home / ".claude/skills/skiller/SKILL.md") in liste, liste)
+    # Sections : la gardienne importe un bloc rangé dans son propre dossier (modele/blocs) : pas d'approbation.
+    code, out, _ = installer_lance(modele, home, "--oui", "--sans", "taches")
+    code, out = lancer(modele, home, Simu(), "sections", "--oui")
+    acc = accueil.Accueil(home, sys_=Simu(), depot=modele)
+    verifie("essai VM : import de la gardienne interne, atelier sans import → approbation sans objet",
+            acc.sections_a_approuver() == [] and acc.statut("imports")[0] == "sans-objet", acc.sections_a_approuver())
+    a_local = racine / accueil.NOM_ATELIER / "CLAUDE.local.md"
+    a_local.write_text(a_local.read_text(encoding="utf-8") + installer.ligne_import(modele / "blocs" / "ia.md") + "\n"
+                       "```\n@C:/dans/un/bloc/de/code.md\n```\nÉcrire à @quelquun.\n", encoding="utf-8")
+    acc = accueil.Accueil(home, sys_=Simu(), depot=modele)
+    ap = acc.sections_a_approuver()
+    verifie("essai VM : atelier qui importe depuis la gardienne → approbation demandée pour lui seul",
+            [d.name for _, d, _ in ap] == [accueil.NOM_ATELIER] and len(ap[0][2]) == 1
+            and acc.statut("imports")[0] == "a-faire", ap)
+    # Sessions : titre à donner, puis état de l'étape des imports.
+    code, out = lancer(modele, home, Simu(), "session", "gardienne", "local_vm-gardienne", "--oui")
+    code2, out2 = lancer(modele, home, Simu(), "session", accueil.NOM_ATELIER, "local_vm-atelier", "--oui")
+    verifie("essai VM : titre des sessions (La gardienne, nom de l'atelier), renommage expliqué", code == code2 == 0
+            and "Titre de la session : « La gardienne »" in out and f"Titre de la session : « {accueil.NOM_ATELIER} »" in out2
+            and "outil pour changer le titre" in out and "menu « … »" in out and "si l'option apparaît" in out, out + out2)
+    code, out = lancer(modele, home, Simu(), "session", "gardienne", "local_vm-gardienne", "--essai")
+    verifie("essai VM : pas de consigne de titre en essai", "Titre de la session" not in out, out)
+    code, out = lancer(modele, home, Simu(), "etat")
+    verifie("essai VM : etat liste les dossiers à approuver, la gardienne sans objet",
+            "Prochaine étape : Imports" in out and str(racine / accueil.NOM_ATELIER) + " — import hors du dossier" in out
+            and "(sans objet : " + str(racine / "gardienne") in out, out)
+    # Retrait d'une clé du coffre.
+    coffre = Coffre({("ia-gratuites", "gemini"): CLE_GEMINI, ("ia-gratuites", "cloudflare-compte"): "c",
+                     ("ia-gratuites", "cloudflare-jeton"): "j"})
+    code, out = lancer(modele, home, Simu(coffre=coffre), "oublier", "gemini", "--essai")
+    verifie("oublier --essai : rien retiré", code == 0 and ("ia-gratuites", "gemini") in coffre.v and "ESSAI" in out, out)
+    code, out = lancer(modele, home, Simu(coffre=coffre, oui=False), "oublier", "gemini")
+    verifie("oublier sans accord : rien retiré", code == 1 and ("ia-gratuites", "gemini") in coffre.v, out)
+    code, out = lancer(modele, home, Simu(coffre=coffre), "oublier", "gemini", "--oui")
+    verifie("oublier --oui : clé retirée, valeur jamais affichée", code == 0 and ("ia-gratuites", "gemini") not in coffre.v
+            and CLE_GEMINI not in out and "cle gemini" in out, out)
+    code, out = lancer(modele, home, Simu(coffre=coffre), "oublier", "gemini", "--oui")
+    verifie("oublier : clé absente, rien à retirer", code == 0 and "rien à retirer" in out, out)
+    code, out = lancer(modele, home, Simu(coffre=coffre), "oublier", "cloudflare", "--oui")
+    verifie("oublier cloudflare : compte et jeton retirés", code == 0 and not coffre.v, out)
+    code, out = lancer(modele, home, Simu(coffre=None), "oublier", "groq", "--oui")
+    verifie("oublier sans keyring : Python de l'outil ia indiqué", code == 1 and "keyring" in out, out)
+    # Faux coffre (fichier), jamais le vrai : keyring interdit.
+    class Interdit:
+        def __getattr__(self, nom):
+            raise AssertionError("vrai coffre ouvert")
+    vrai = sys.modules.get("keyring")
+    sys.modules["keyring"] = Interdit()
+    try:
+        f = installer.chemin_config(home).parent / "coffre-essai.json"
+        accueil.CoffreEssai(f).set_password("ia-gratuites", "groq", "fausse")
+        out = io.StringIO()
+        with contextlib.redirect_stdout(out):
+            code = accueil.main(["oublier", "groq", "--oui", "--home", str(home), "--depot", str(modele)])
+        reste = json.loads(f.read_text(encoding="utf-8"))
+    finally:
+        if vrai is None:
+            del sys.modules["keyring"]
+        else:
+            sys.modules["keyring"] = vrai
+    verifie("oublier : faux coffre d'essai, vrai coffre jamais ouvert", code == 0 and reste == {}
+            and "Coffre d'essai" in out.getvalue(), out.getvalue())
+
+
 class SimuReel(Simu):
     """git et scripts Python lancés pour de vrai (dossier temporaire, dossier personnel simulé) ; le reste simulé."""
 
@@ -924,6 +1024,7 @@ def main():
         cas_refus_et_erreurs(T)
         cas_config_variable(T)
         cas_corrections(T)
+        cas_essai_vm(T)
         cas_installation_reelle(T)
         cas_atelier_sans_outil(T)
         cas_existant_publication(T)

@@ -193,8 +193,10 @@ with tempfile.TemporaryDirectory() as t:
             and "4 / 5" in derniere and "3 / 6" in derniere and "60 000 / 70 000" in derniere
             and derniere.endswith("r = 1,63"))
     lance("--fichier", str(f), "--modele", "m", "--type", "x", "--tours", "1", "--appels", "1", "--noter", "sec|échec")
+    # dossier personnel simulé : jamais de recherche dans les vrais historiques
+    env_vide = {**os.environ, "USERPROFILE": t, "HOME": t}
     p = lance("--fichier", str(f), "--completer", "échec", "--uuid", "00000000-0000-0000-0000-000000000000",
-               env=env)
+              env=env_vide)
     verifie("compléter : mesure impossible → code 2, secours indiqué, ligne intacte",
             p.returncode == 2 and "En secours" in p.stdout
             and f.read_text(encoding="utf-8").splitlines()[-1].endswith("r à compléter"))

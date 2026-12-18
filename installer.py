@@ -118,8 +118,9 @@ def args_controle(home):
 
 # --- anciennes règles (environnement déjà utilisé) --------------------------------------------------------
 def ligne_import(chemin):
-    """Ligne @ comme la lit controle.py : chemin absolu, chaque espace précédé de \\."""
-    return "@" + str(chemin).replace(" ", "\\ ")
+    """Ligne @ comme la lit controle.py : chemin absolu à barres obliques (/), chaque espace précédé de \\.
+    Des barres obliques inverses (C:\\...) rendent l'espace échappé ambigu : Claude Code ne charge pas le fichier."""
+    return "@" + Path(chemin).as_posix().replace(" ", "\\ ")
 
 
 IMPORT = re.compile(r"(?:(?<=\s)|^)@((?:\\ |[^\s`])+)")
@@ -438,7 +439,7 @@ class Installateur:
         clients = next((l[len("Clients :"):] for l in texte_bloc.splitlines() if l.startswith("Clients :")), "")
         noms = {re.sub(r"\s*\(.*?\)", "", n).strip() for n in clients.split(",")}
         if self.gardienne.name in noms:
-            local += "@" + str(self.modele / "blocs" / BLOC_GARDIENNE).replace(" ", "\\ ") + "\n"
+            local += ligne_import(self.modele / "blocs" / BLOC_GARDIENNE) + "\n"
         else:
             self.dire("INFO", f"bloc {BLOC_GARDIENNE} non importé : « {self.gardienne.name} » n'est pas sur sa "
                               "ligne « Clients : »")
@@ -695,7 +696,9 @@ class Installateur:
             f"Ouvrir une session Claude Code dans {self.gardienne} : c'est la gardienne (ses droits d'écriture : "
             ".claude/settings.local.json de ce dossier).",
             "Remplir client/sessions.txt avec l'id de chaque session de section.",
-            "Pour chaque section qui importe un bloc : `claude` dans son dossier, « Yes, allow external imports », `/exit`.",
+            "Pour chaque section dont un import sort de son dossier (bloc rangé chez la gardienne ; pas la gardienne "
+            "elle-même, dont les blocs sont dans son dossier) : dans un terminal, `claude` dans ce dossier (la première "
+            "fois, configuration de Claude Code et connexion d'abord), « Yes, allow external imports », `/exit`.",
             f"Vérifier : python \"{self.modele / 'client' / 'controle.py'}\" --toutes"
             + "".join(f' "{x}"' if " " in x else f" {x}" for x in args_controle(self.home)),
         ]

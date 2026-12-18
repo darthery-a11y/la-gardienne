@@ -24,6 +24,8 @@ Points contrôlés :
     (outils partagés, PROTOCOLE.md).
  9. avec --toutes : aucune session active (non archivée, toutes sections) ne partage son dossier de travail
     avec une autre ; mêmes fiches que le point 7.
+10. avec --toutes : contrôle du programme d'ajout automatique de règles (modele/verifier_ajout.py : enregistré,
+    code, essai surveillé, tests, réglages) ; facultatif : absent → INFO ; échec → écart.
 """
 import os
 import argparse
@@ -31,6 +33,7 @@ import fnmatch
 import json
 import pathlib
 import re
+import subprocess
 import sys
 
 SENSIBLES = {"＠": "U+FF20", "～": "U+FF5E", "“": "U+201C", "”": "U+201D"}
@@ -295,6 +298,24 @@ def controler_dossiers_partages(dossier):
         dire("OK", f"{len(par_dossier)} session(s) active(s), chacune dans son propre dossier")
 
 
+def controler_ajout(modele):
+    """Point 10 : le programme d'ajout automatique de règles reçoit chaque message ; son contrôleur doit réussir
+    (même surveillance que l'outil de mesure ; facultatif, non livré avec le squelette)."""
+    print("== Programme d'ajout automatique de règles (verifier_ajout.py)")
+    script = pathlib.Path(modele) / "verifier_ajout.py"
+    if not script.is_file():
+        dire("INFO", f"programme d'ajout automatique non installé (facultatif) : {script}")
+        return
+    r = subprocess.run([sys.executable, "-B", str(script)], capture_output=True, text=True, encoding="utf-8",
+                       errors="replace", timeout=300)
+    if r.returncode == 0:
+        dire("OK", "programme d'ajout automatique : contrôle bon")
+    else:
+        lignes = [x for x in r.stdout.splitlines() if x.startswith("- ")] or [r.stderr.strip()[-300:] or "?"]
+        dire("ÉCART", "programme d'ajout automatique : contrôle en échec → retirer la clé hooks de "
+                      "~/.claude/settings.json et voir la gardienne : " + " ; ".join(x.lstrip("- ") for x in lignes))
+
+
 def main():
     sys.stdout.reconfigure(encoding="utf-8")
     p = argparse.ArgumentParser()
@@ -321,6 +342,7 @@ def main():
     if a.toutes:
         controler_sessions(modele.parent.parent, modele / "client" / "sessions.txt", a.sessions_dir)
         controler_dossiers_partages(a.sessions_dir)
+        controler_ajout(modele)
     print(f"Résultat : {ecarts} écart(s)")
     sys.exit(1 if ecarts else 0)
 

@@ -16,6 +16,9 @@ Usage :
                    (<GARDIENNE>/modele/comportement-general/CLAUDE-global.md, <GARDIENNE>/modele/commun/CLAUDE-commun.md) ;
                    ce dossier et celui de l'atelier ne sont pas inventoriés (ils viennent de l'installation).
   --seuil S        ressemblance minimale (0 à 1) pour dire que deux règles disent la même chose (défaut 0.6).
+                   Deux règles courtes (moins de 6 mots porteurs de sens) de même forme, qui ne diffèrent que par
+                   des mots échangés, ne sont pas rapprochées ; un texte identique (casse et espaces ignorés) est
+                   toujours un doublon.
   --recentes J     une session est « active » si son historique a bougé depuis J jours (défaut 30).
   --essai          montre ce qui serait écrit, sans rien écrire.
   --oui            écrit sans poser la question de confirmation.
@@ -61,6 +64,8 @@ MAX_LIGNES_HISTORIQUE = 10      # lignes lues au plus dans un historique de sess
 MAX_OCTETS_LIGNE = 200_000      # octets lus au plus par ligne d'historique
 PROFONDEUR_IMPORTS = 5
 MIN_MOTS = 3                    # en dessous, une règle est trop courte pour être rapprochée
+MOTS_COURTE = 6                 # en dessous, deux règles de même forme qui ne diffèrent que par des mots échangés
+                                # (même nombre de mots propres de chaque côté) ne sont pas rapprochées
 
 SECRET_NOM = re.compile(
     r"(^\.env($|\.)|\.(pem|key|pfx|p12|kdbx|token|keystore)$|^id_(rsa|dsa|ecdsa|ed25519)"
@@ -274,6 +279,19 @@ def ressemblance(a, b):
     return 2 * len(a & b) / (len(a) + len(b))
 
 
+def meme_regle(a, b, seuil):
+    """Vrai si deux ensembles de mots disent sans doute la même chose : ressemblance au moins égale au seuil, sauf
+    pour deux règles courtes (la plus courte a moins de MOTS_COURTE mots) de même forme, où des mots ont seulement été
+    échangés (autant de mots propres de chaque côté, au moins un) : sur une ligne courte, ces mots-là portent le sens
+    (« Mot de contrôle de l'ancien global : ANANAS » / « … de l'ancien commun : BANANE » ne sont pas des doublons).
+    Une règle courte dont l'autre ajoute ou retire des mots reste rapprochée (règle proche ou contraire à relire)."""
+    if ressemblance(a, b) < seuil:
+        return False
+    propres_a, propres_b = len(a - b), len(b - a)
+    echange = propres_a == propres_b >= 1
+    return not (min(len(a), len(b)) < MOTS_COURTE and echange)
+
+
 def conduite_generale(texte, noms_projets):
     """Vrai pour une règle de conduite qui ne cite ni chemin, ni fichier, ni projet."""
     if re.search(r"[`@\\/]|\.(md|py|json|txt|ps1)\b", texte):
@@ -330,12 +348,18 @@ def lister_md(dossier):
         return []
 
 
+def skills_application(dossier):
+    """Vrai pour un dossier que l'application Claude range elle-même dans skills/ (« synced » : skills fournis par
+    l'application) ; un dossier « synced » qui contient un SKILL.md reste un vrai skill."""
+    return os.path.basename(dossier) == "synced" and not os.path.isfile(os.path.join(dossier, "SKILL.md"))
+
+
 def skills_de(dossier_claude):
     """Noms des skills, commandes et agents rangés dans un dossier .claude."""
     res = {"skills": [], "commandes": [], "agents": []}
     sk = os.path.join(dossier_claude, "skills")
     if os.path.isdir(sk):
-        res["skills"] = sorted(e.name for e in os.scandir(sk) if e.is_dir())
+        res["skills"] = sorted(e.name for e in os.scandir(sk) if e.is_dir() and not skills_application(e.path))
     for cle, nom in (("commandes", "commands"), ("agents", "agents")):
         d = os.path.join(dossier_claude, nom)
         if os.path.isdir(d):
@@ -351,7 +375,7 @@ def fichiers_skills(dossier_claude):
     for nom in ("skills", "commands", "agents"):
         d = os.path.join(dossier_claude, nom)
         for r, ds, fs in os.walk(d):
-            ds[:] = [x for x in ds if x not in EXCLUS]
+            ds[:] = [x for x in ds if x not in EXCLUS and not (nom == "skills" and r == d and skills_application(os.path.join(r, x)))]
             res += [os.path.join(r, f) for f in fs if f.endswith(".md") and not nom_secret(f)]
     return sorted(res)
 
@@ -692,7 +716,7 @@ class Inventaire:
                 if len(liste) <= trop:
                     candidats.update(j for j in liste if j > i)
             for j in candidats:
-                if len(regles[j]["mots"]) >= MIN_MOTS and ressemblance(r["mots"], regles[j]["mots"]) >= self.seuil:
+                if len(regles[j]["mots"]) >= MIN_MOTS and meme_regle(r["mots"], regles[j]["mots"], self.seuil):
                     parent[chef(j)] = chef(i)
         groupes = {}
         for i in range(len(regles)):
@@ -712,7 +736,7 @@ class Inventaire:
             if len(r["mots"]) >= MIN_MOTS:
                 for gref, gm, _ in self.regles_gardienne:
                     s = ressemblance(r["mots"], gm)
-                    if s > meilleur:
+                    if s > meilleur and meme_regle(r["mots"], gm, self.seuil):
                         meilleur, ref = s, gref
             r["proche"] = f"{ref} ({meilleur:.2f})" if meilleur >= self.seuil else ""
             membres = groupes[chef(i)]
