@@ -25,7 +25,8 @@ Points contrôlés :
  9. avec --toutes : aucune session active (non archivée, toutes sections) ne partage son dossier de travail
     avec une autre ; mêmes fiches que le point 7.
 10. avec --toutes : contrôle du programme d'ajout automatique de règles (modele/verifier_ajout.py : enregistré,
-    code, essai surveillé, tests, réglages) ; facultatif : absent → INFO ; échec → écart.
+    code, essai surveillé, tests, réglages), seulement si un réglage hooks de ~/.claude cite ajout_contexte.py
+    (installer.py, étape « ajout ») ; sinon INFO (facultatif) ; échec ou contrôleur absent → écart.
 """
 import os
 import argparse
@@ -302,16 +303,36 @@ def controler_dossiers_partages(dossier):
         dire("OK", f"{len(par_dossier)} session(s) active(s), chacune dans son propre dossier")
 
 
-def controler_ajout(modele):
+def ajout_branche(home):
+    """Vrai si un réglage de Claude Code (clé hooks de ~/.claude/settings.json ou settings.local.json) cite
+    ajout_contexte.py, c'est-à-dire si le programme d'ajout automatique reçoit les messages."""
+    for nom in ("settings.json", "settings.local.json"):
+        f = pathlib.Path(home) / ".claude" / nom
+        try:
+            d = json.loads(f.read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            continue
+        if isinstance(d, dict) and "ajout_contexte.py" in json.dumps(d.get("hooks"), ensure_ascii=False):
+            return True
+    return False
+
+
+def controler_ajout(modele, home):
     """Point 10 : le programme d'ajout automatique de règles reçoit chaque message ; son contrôleur doit réussir
-    (même surveillance que l'outil de mesure ; facultatif, non livré avec le squelette)."""
+    (même surveillance que l'outil de mesure). Facultatif : contrôlé seulement si un réglage le branche ; sinon
+    (refusé à l'installation, arrêté, autres réglages de ce type sur le poste) information, pas d'écart."""
     print("== Programme d'ajout automatique de règles (verifier_ajout.py)")
     script = pathlib.Path(modele) / "verifier_ajout.py"
-    if not script.is_file():
-        dire("INFO", f"programme d'ajout automatique non installé (facultatif) : {script}")
+    if not ajout_branche(home):
+        dire("INFO", "programme d'ajout automatique non installé (facultatif ; installer.py --seulement ajout)")
         return
+    if not script.is_file():
+        dire("ÉCART", f"réglage présent mais contrôleur absent : {script}")
+        return
+    # même dossier personnel que ce contrôle (--home) : le contrôleur lit ~/.claude/settings.json
+    env = dict(os.environ, USERPROFILE=str(home), HOME=str(home))
     r = subprocess.run([sys.executable, "-B", str(script)], capture_output=True, text=True, encoding="utf-8",
-                       errors="replace", timeout=300)
+                       errors="replace", timeout=300, env=env)
     if r.returncode == 0:
         dire("OK", "programme d'ajout automatique : contrôle bon")
     else:
@@ -346,7 +367,7 @@ def main():
     if a.toutes:
         controler_sessions(modele.parent.parent, modele / "client" / "sessions.txt", a.sessions_dir)
         controler_dossiers_partages(a.sessions_dir)
-        controler_ajout(modele)
+        controler_ajout(modele, home)
     print(f"Résultat : {ecarts} écart(s)")
     sys.exit(1 if ecarts else 0)
 

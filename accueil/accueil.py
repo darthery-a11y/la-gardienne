@@ -77,6 +77,7 @@ ETAPES = [
     ("imports", "Imports externes approuvés", "7"),
     ("evaluation", "Évaluation des règles (tâches planifiées)", "8"),
     ("mesure", "Contrôle quotidien de l'outil de mesure (tâche planifiée, recommandé)", "8"),
+    ("ajout", "Programme d'ajout automatique de règles et son contrôle quotidien (facultatif)", "8"),
     # outil ia avant les comptes : son environnement apporte keyring, absent du Python du système
     ("ia", "Outil ia installé", "9"),
     ("comptes", "Comptes des IA gratuites", "10"),
@@ -419,11 +420,24 @@ class Accueil:
                 auto = all(Path(self.cfg[s["cle"]]).name in ens for s in self.sections_voulues())
             except (OSError, ValueError):
                 auto = False
+        elif etape == "ajout":  # programme branché : un réglage hooks de ~/.claude cite ajout_contexte.py
+            auto = self.ajout_branche()
         elif etape == "ia" and atelier:
             auto = (Path(self.cfg["atelier"]) / DOSSIER_IA / ".venv").is_dir()
         elif etape == "imports" and self.statut("sections")[0] == "fait" and not self.sections_a_approuver():
             return "sans-objet", "", "aucun import hors du dossier d'une section : rien à approuver"
         return ("fait", "", "constaté") if auto else ("a-faire", "", "")
+
+    def ajout_branche(self):
+        """Vrai si la clé hooks de ~/.claude/settings.json (ou settings.local.json) cite ajout_contexte.py."""
+        for nom in ("settings.json", "settings.local.json"):
+            try:
+                d = json.loads((self.home / ".claude" / nom).read_text(encoding="utf-8"))
+            except (OSError, ValueError):
+                continue
+            if isinstance(d, dict) and "ajout_contexte.py" in json.dumps(d.get("hooks"), ensure_ascii=False):
+                return True
+        return False
 
     # --- imports hors du dossier (approbation dans un terminal) ----------------------------------------
     def imports_hors_dossier(self, dossier):
@@ -519,13 +533,15 @@ class Accueil:
             "chemins": self.commande("detecter") + "  puis  " + self.commande("chemins --auto --essai"),
             "placer": self.commande("placer --essai"),
             "retour": self.commande("point-de-retour --essai"),
-            "regles": f'python "{(self.modele() or self.depot) / "installer.py"}" --essai --sans taches --sans mesure',
+            "regles": f'python "{(self.modele() or self.depot) / "installer.py"}" --essai --sans taches --sans mesure '
+                      '--sans ajout',
             "sections": self.commande("sections --essai"),
             "sessions": self.commande("session <dossier> <id> --essai"),
             "imports": f'python "{(self.modele() or self.depot) / "client" / "controle.py"}" --toutes'
                        + "".join(f' "{x}"' for x in installer.args_controle(self.home)),
             "evaluation": f'python "{(self.modele() or self.depot) / "installer.py"}" --seulement taches --essai',
             "mesure": f'python "{(self.modele() or self.depot) / "installer.py"}" --seulement mesure --essai',
+            "ajout": f'python "{(self.modele() or self.depot) / "installer.py"}" --seulement ajout --essai',
             "comptes": self.commande_coffre("comptes"),
             "ia": self.commande("ia --essai"),
             "fin": self.commande("fin --essai"),
@@ -786,6 +802,8 @@ class Accueil:
         bases = {"home": self.home, "racine": Path(self.cfg["racine"])}
         apres = [bases[b] / rel for b, rel, _ in installer.ANCIENS.values()]
         apres += [self.home / rel for _, b, rel in installer.COPIES if b == "home" and rel.startswith(".claude/skills/")]
+        # réglages de Claude Code : écrits ensuite par installer.py (autorisations, programme d'ajout) s'ils n'existent pas
+        apres.append(claude / "settings.json")
         sources += [c for c in apres if not c.exists() and not any(c.is_relative_to(s) for s in sources)]
         liste = g / "sauvegardes" / f"sources-{self.POINT}.txt"
         print(f"Point de retour « {self.POINT} » : marqueur git sur {m}, copie de {len(sources)} élément(s) :")

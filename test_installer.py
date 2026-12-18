@@ -582,6 +582,102 @@ def cas_mesure():
 TACHE = installer.TACHE_MESURE[0]
 
 
+def cas_ajout():
+    """Programme d'ajout automatique de règles (étape « ajout », facultative) : réglage hooks et contrôle quotidien."""
+    tache = installer.TACHE_AJOUT[0]
+    with tempfile.TemporaryDirectory() as tmp:
+        T = Path(tmp)
+        racine, depot, home = monter(T / "a")
+        g = racine / "gardienne"
+        reglages = home / ".claude" / "settings.json"
+        # dépôt sans le programme : rien proposé
+        code, out = lancer(depot, racine, home, Simu(), "--oui", "--sans", "taches")
+        verifie("ajout : rien proposé si le dépôt n'a pas le programme", code == 0 and "ajout automatique" not in out
+                and tache not in out, out)
+        for f in ("ajout_contexte.py", "verifier_ajout.py"):
+            (depot / f).write_text("# faux\n", encoding="utf-8")
+        attendu = {"UserPromptSubmit": [{"hooks": [{"type": "command",
+                                                    "command": f'python "{(depot / "ajout_contexte.py").as_posix()}"'}]}]}
+        # essai : rien écrit, réglage et tâche montrés
+        avant = instantane(T)
+        simu = Simu()
+        code, out = lancer(depot, racine, home, simu, "--essai", "--seulement", "ajout")
+        verifie("ajout --essai : rien écrit, réglage et tâche montrés, ce qu'il ne fait jamais expliqué",
+                code == 0 and instantane(T) == avant and "ESSAI  Ajouter à" in out and "clé \"hooks\"" in out
+                and f"ESSAI  Créer la tâche planifiée « {tache} »" in out and "ne fait jamais" in out
+                and "Arrêt : retirer la clé" in out and not simu.questions
+                and not [c for c in simu.commandes if c[:2] == ["schtasks", "/create"]], out)
+        # installé : entrée exacte attendue par verifier_ajout.py, autres réglages gardés, sauvegarde, tâche
+        avant_reglages = json.loads(reglages.read_text(encoding="utf-8"))
+        conf = home / installer.CONFIG_DEFAUT
+        conf.parent.mkdir(parents=True, exist_ok=True)
+        conf.write_text(json.dumps({"racine": str(racine), "gardienne": str(g), "etapes": {}}), encoding="utf-8")
+        simu = Simu()
+        code, out = lancer(depot, racine, home, simu, "--oui", "--seulement", "ajout")
+        apres = json.loads(reglages.read_text(encoding="utf-8"))
+        sauve = list((g / "sauvegardes").rglob("settings.json"))
+        creees = [c for c in simu.commandes if c[:2] == ["schtasks", "/create"]]
+        cmd = (g / "taches" / "controle-ajout.cmd").read_text(encoding="utf-8")
+        verifie("ajout : clé hooks exacte, autres réglages gardés, sauvegarde faite", code == 0
+                and apres["hooks"] == attendu and apres["permissions"] == avant_reglages["permissions"]
+                and any(json.loads(s.read_text(encoding="utf-8")) == avant_reglages for s in sauve), out)
+        verifie("ajout : tâche quotidienne à 9 h, verifier_ajout.py --quotidien, sortie à part",
+                [c[3] for c in creees] == [tache] and creees[0][-4:] == ["/sc", "daily", "/st", "09:00"]
+                and f'"{depot / "verifier_ajout.py"}" --quotidien' in cmd and "controle-ajout.txt" in cmd, out)
+        etapes = json.loads(conf.read_text(encoding="utf-8"))["etapes"]
+        verifie("ajout : étape marquée faite, seule", etapes.get("ajout", {}).get("statut") == "fait"
+                and "mesure" not in etapes and "regles" not in etapes, etapes)
+        # relance : rien refait
+        simu = Simu(taches=(tache,))
+        contenu = reglages.read_bytes()
+        code, out = lancer(depot, racine, home, simu, "--oui", "--seulement", "ajout")
+        verifie("ajout : relance, déjà branché et tâche présente, rien refait", code == 0 and "déjà branché" in out
+                and f"« {tache} » déjà présente" in out and reglages.read_bytes() == contenu
+                and not [c for c in simu.commandes if c[:2] == ["schtasks", "/create"]], out)
+        # refus (--sans ajout) : rien écrit, étape notée refusée, rappel dans la liste de fin
+        r2, d2, h2 = monter(T / "b")
+        for f in ("ajout_contexte.py", "verifier_ajout.py"):
+            (d2 / f).write_text("# faux\n", encoding="utf-8")
+        conf2 = h2 / installer.CONFIG_DEFAUT
+        conf2.parent.mkdir(parents=True, exist_ok=True)
+        conf2.write_text(json.dumps({"racine": str(r2), "gardienne": str(r2 / "gardienne"), "etapes": {}}),
+                         encoding="utf-8")
+        simu = Simu()
+        code, out = lancer(d2, r2, h2, simu, "--oui", "--sans", "taches", "--sans", "ajout")
+        r2_reglages = json.loads((h2 / ".claude" / "settings.json").read_text(encoding="utf-8"))
+        verifie("--sans ajout : refus montré, clé hooks absente, tâche non créée, étape refusée, rappel", code == 0
+                and "REFUS  Ajouter à" in out and "hooks" not in r2_reglages
+                and not [c for c in simu.commandes if c[:2] == ["schtasks", "/create"] and c[3] == tache]
+                and json.loads(conf2.read_text(encoding="utf-8"))["etapes"]["ajout"]["statut"] == "refuse"
+                and "--seulement ajout" in out.split("À faire à la main")[1], out)
+        # poste avec d'autres réglages hooks : rien ajouté, expliqué, étape refusée
+        autres = {"PreToolUse": [{"hooks": [{"type": "command", "command": "python mien.py"}]}]}
+        (h2 / ".claude" / "settings.json").write_text(json.dumps({**r2_reglages, "hooks": autres}), encoding="utf-8")
+        contenu = (h2 / ".claude" / "settings.json").read_bytes()
+        simu = Simu()
+        code, out = lancer(d2, r2, h2, simu, "--oui", "--seulement", "ajout")
+        verifie("ajout : autres réglages hooks présents → rien ajouté, raison donnée, étape refusée", code == 0
+                and (h2 / ".claude" / "settings.json").read_bytes() == contenu and "seul réglage de ce type" in out
+                and not [c for c in simu.commandes if c[:2] == ["schtasks", "/create"]]
+                and json.loads(conf2.read_text(encoding="utf-8"))["etapes"]["ajout"]["note"].startswith("autres"), out)
+        (h2 / ".claude" / "settings.json").write_text(json.dumps(r2_reglages), encoding="utf-8")
+        (h2 / ".claude" / "settings.local.json").write_text(json.dumps({"hooks": {}}), encoding="utf-8")
+        code, out = lancer(d2, r2, h2, Simu(), "--oui", "--seulement", "ajout")
+        verifie("ajout : clé hooks dans settings.local.json → rien ajouté", code == 0 and "settings.local.json" in out
+                and "hooks" not in json.loads((h2 / ".claude" / "settings.json").read_text(encoding="utf-8")), out)
+        (h2 / ".claude" / "settings.local.json").unlink()
+        (h2 / ".claude" / "settings.json").write_text("{pas du json", encoding="utf-8")
+        code, out = lancer(d2, r2, h2, Simu(), "--oui", "--seulement", "ajout")
+        verifie("ajout : réglages illisibles → non modifiés, signalé", code == 0 and "illisible" in out
+                and (h2 / ".claude" / "settings.json").read_text(encoding="utf-8") == "{pas du json", out)
+        # hors Windows : réglage posé, contrôle quotidien à lancer à la main
+        (h2 / ".claude" / "settings.json").write_text("{}", encoding="utf-8")
+        code, out = lancer(d2, r2, h2, Simu(windows=False), "--oui", "--seulement", "ajout")
+        verifie("ajout hors Windows : branché, lancement quotidien à la main rappelé", code == 0
+                and "hooks" in json.loads((h2 / ".claude" / "settings.json").read_text(encoding="utf-8"))
+                and "verifier_ajout.py\" --quotidien" in out.split("À faire à la main")[1], out)
+
+
 if __name__ == "__main__":
     if hasattr(sys.stdout, "reconfigure"):
         sys.stdout.reconfigure(encoding="utf-8", errors="replace")
@@ -589,6 +685,7 @@ if __name__ == "__main__":
     cas_v2()
     cas_corrections()
     cas_mesure()
+    cas_ajout()
     print(f"Total : {sum(resultats)}/{len(resultats)} réussis")
     print("OK" if all(resultats) else "ÉCHECS")
     sys.exit(0 if all(resultats) else 1)

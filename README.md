@@ -59,6 +59,7 @@ Pendant la régularisation, la gardienne publie le global et le commun normaleme
 | `releve_observations.py` | relevé des observations sur les règles (utiles, gênantes, non respectées, jamais citées) ; partie « Outil ia » si l'outil est installé |
 | `restes.py` | repère les renvois cassés et les identifiants de règles retirées qui traînent encore dans les fichiers |
 | `estimer.py`, `mesurer.py`, `verifier_mesurer.py`, `recalcul_k.py`, `estimations.md`, `couts-en-cours.md` | **expérimental** : estimation du coût en tokens d'une opération (fourchette notée, puis réel mesuré), contrôle quotidien de l'outil de mesure, recalcul du coefficient k d'après les estimations notées (partie « Estimation des coûts ») |
+| `ajout_contexte.py`, `verifier_ajout.py` | **facultatif** : programme d'ajout automatique de règles (ajoute à un message la partie utile des règles lues au besoin) et son contrôle quotidien (partie « Ajout automatique de règles ») |
 | `tests-comportement/` | jeu de questions fixes pour tester le global en session neuve |
 | `ARCHITECTURE.md`, `PROTOCOLE.md` | cadre et procédures de la gardienne |
 | `ETAT.md`, `REPRISE.md` | points ouverts et rendez-vous de la gardienne ; reprise de sa tâche en cours après un `/clear` |
@@ -127,6 +128,17 @@ Avant une opération coûteuse, Claude annonce une fourchette de coût en tokens
 
 **Autorisation.** Pour que toutes les sections puissent lancer `estimer.py` sans question, l'installateur propose (avec confirmation, comme les autres règles de lecture) d'ajouter à `~/.claude/settings.json` la lecture du script et son lancement par `python "<chemin>"` (Bash et PowerShell).
 
+## Ajout automatique de règles (facultatif)
+**Rôle.** Les règles lues au besoin (`~/.claude/regles-a-la-demande.md`) ne servent que si Claude pense à les lire. Le programme `ajout_contexte.py` l'y aide : à chaque message envoyé, Claude Code lui passe le texte (réglage « UserPromptSubmit », clé `hooks` de `~/.claude/settings.json`) ; si le message contient un mot clé (installer, pip, navigateur, réglage, clique…), le programme ajoute au message la partie correspondante de ces règles (Installation, Navigateur). Sinon, il n'ajoute rien.
+
+**Ce qu'il ne fait jamais.** Écrire un fichier, lire un autre fichier que les règles lues au besoin, utiliser le réseau, lancer un programme, recopier le message dans ce qu'il ajoute, bloquer le message (il finit toujours sans erreur).
+
+**Contrôle.** Comme il reçoit chaque message, `verifier_ajout.py` le surveille de près : aucune modification non enregistrée dans git (dernier enregistrement à l'identité de la gardienne, ou venu du dépôt publié) ; code sans écriture, réseau, lancement de programme ni exécution de code ; essai surveillé avec un faux message et un faux secret, dans un dossier personnel factice, avec relevé de chaque fichier ouvert ; tests ; réglage exact (une seule entrée, la sienne, et aucun autre réglage de ce type). Une tâche planifiée « La gardienne - controle ajout » le lance chaque jour à 9 h (`--quotidien` : résultat dans `<GARDIENNE>/modele/verification-ajout.md`, fenêtre d'alerte en cas d'échec) ; le contrôle des sections (`client/controle.py --toutes`) le lance aussi, seulement si le programme est branché. Lancez-le vous-même quand vous voulez : `python verifier_ajout.py` (code 0 = bon).
+
+**Installation.** L'accueil et l'installateur le proposent, avec confirmation, après le contrôle de l'outil de mesure : clé `hooks` ajoutée à `~/.claude/settings.json` (sauvegardé avant), puis la tâche quotidienne. Si ce fichier (ou son voisin settings.local.json) a déjà une clé `hooks`, rien n'est ajouté : le contrôle exige que ce programme soit le seul réglage de ce type. Seul : `python installer.py --seulement ajout`.
+
+**Arrêt.** Retirez la clé `hooks` de `~/.claude/settings.json` (effet à la session suivante, ou après `/clear`). Retrait complet : « Désinstaller ».
+
 ## Installation sans l'accueil
 L'accueil est le chemin conseillé. Les deux voies suivantes restent possibles.
 
@@ -143,9 +155,10 @@ L'accueil est le chemin conseillé. Les deux voies suivantes restent possibles.
    - propose d'ajouter Context7 (sans clé) ;
    - propose trois tâches planifiées : relevé le 1er et le 16 du mois à 9 h (deux tâches, car `schtasks` n'accepte qu'un jour par tâche mensuelle), contrôle de toutes les sections le lundi à 9 h ; scripts dans `<GARDIENNE>/taches/` ; sorties en UTF-8 avec BOM, lisibles par Windows PowerShell 5.1 comme par PowerShell 7 ; fréquence modifiable dans le Planificateur de tâches ;
    - propose (recommandé) le contrôle quotidien de l'outil de mesure : tâche « La gardienne - controle mesurer », chaque jour à 9 h (partie « Estimation des coûts ») ;
+   - propose (facultatif) le programme d'ajout automatique de règles : clé `hooks` dans `~/.claude/settings.json` (sauvegardé avant ; rien n'est ajouté si la clé existe déjà), puis tâche « La gardienne - controle ajout », chaque jour à 9 h (partie « Ajout automatique de règles ») ;
    - génère l'état des sections (`REGISTRE.md`, par `generer_registre.py`), cité par le fichier commun ;
    - propose d'enregistrer les chemins remplacés et le registre dans l'historique git de la gardienne.
-   Une réponse autre que « o » laisse l'action de côté (et l'ajoute à la liste « À faire à la main » de la fin) ; refuser le remplacement des chemins ou la copie des règles arrête l'installation. Options : `--oui` (tout accepter, après lecture de l'essai), `--sans ETAPE` (refuser une action, répétable ; l'essai la montre refusée), `--seulement taches` (les tâches planifiées de l'évaluation seules), `--seulement mesure` (le contrôle quotidien de l'outil de mesure seul).
+   Une réponse autre que « o » laisse l'action de côté (et l'ajoute à la liste « À faire à la main » de la fin) ; refuser le remplacement des chemins ou la copie des règles arrête l'installation. Options : `--oui` (tout accepter, après lecture de l'essai), `--sans ETAPE` (refuser une action, répétable ; l'essai la montre refusée), `--seulement taches` (les tâches planifiées de l'évaluation seules), `--seulement mesure` (le contrôle quotidien de l'outil de mesure seul), `--seulement ajout` (le programme d'ajout automatique et son contrôle quotidien seuls).
 5. Faites ensuite les étapes de la liste finale : création de la gardienne, première session dans son dossier, `client/sessions.txt`, approbation des imports externes, contrôle. Outil `ia` : `python accueil/accueil.py ia --essai`, puis `--oui`.
 
 Relancer `installer.py` ne refait que ce qui manque. Il ne touche jamais aux autres fichiers de `~/.claude`.
@@ -169,6 +182,7 @@ Relancer `installer.py` ne refait que ce qui manque. Il ne touche jamais aux aut
 10. **Sessions joignables.** Remplissez `client/sessions.txt` (id de chaque session de section, pour que les sessions s'écrivent entre elles).
 11. **Vérification.** Ouvrez une session neuve dans une section et vérifiez les points techniques T1 à T5 (`ARCHITECTURE.md`, fin). Puis `python modele/client/controle.py --toutes` et `python modele/generer_registre.py`.
 12. **Contrôle quotidien de l'outil de mesure** (recommandé) : tâche planifiée qui lance chaque jour `python "<RACINE>/gardienne/modele/verifier_mesurer.py" --quotidien` (Planificateur de tâches de Windows ; ailleurs, cron).
+13. **Ajout automatique de règles** (facultatif) : seulement si `~/.claude/settings.json` n'a pas encore de clé `hooks`, ajoutez-y `"hooks": {"UserPromptSubmit": [{"hooks": [{"type": "command", "command": "python \"<RACINE>/gardienne/modele/ajout_contexte.py\""}]}]}` (chemin réel, barres obliques `/`, exactement cette forme : le contrôle la compare), puis une tâche planifiée qui lance chaque jour `python "<RACINE>/gardienne/modele/verifier_ajout.py" --quotidien`.
 
 ## Désinstaller
 Dans cet ordre (chaque geste se fait à la main ; rien n'est supprimé par un script) :
@@ -178,17 +192,19 @@ Dans cet ordre (chaque geste se fait à la main ; rien n'est supprimé par un sc
    schtasks /delete /tn "La gardienne - releve 16" /f
    schtasks /delete /tn "La gardienne - controle" /f
    schtasks /delete /tn "La gardienne - controle mesurer" /f
+   schtasks /delete /tn "La gardienne - controle ajout" /f
    ```
-   puis, si vous ne gardez rien, le dossier `<GARDIENNE>/taches/` (scripts des tâches) et leurs sorties (`releve.txt`, `controle.txt`, `controle-mesurer.txt`). Sans la tâche « controle mesurer », `estimer.py` avertit à chaque mesure que le contrôle quotidien n'a pas tourné.
+   puis, si vous ne gardez rien, le dossier `<GARDIENNE>/taches/` (scripts des tâches) et leurs sorties (`releve.txt`, `controle.txt`, `controle-mesurer.txt`, `controle-ajout.txt`). Sans la tâche « controle mesurer », `estimer.py` avertit à chaque mesure que le contrôle quotidien n'a pas tourné.
 2. **Règles chargées par toutes les sessions** : retirez ou remplacez `~/.claude/CLAUDE.md` (le global), `~/.claude/regles-a-la-demande.md` et `<RACINE>/CLAUDE.md` (le fichier commun), ainsi que les skills `~/.claude/skills/clearprob/` et `~/.claude/skills/skiller/`.
 3. **Remettre vos anciens fichiers** :
    - environnement déjà utilisé, avec un point de retour : depuis `<GARDIENNE>`, `python modele/sauvegardes/restaurer.py verifier avant-accueil`, puis `python modele/sauvegardes/restaurer.py appliquer avant-accueil --oui` (remet le global, les règles à la demande, les réglages, les skills et l'ancien fichier commun tels qu'avant l'accueil ; `sauvegardes/LISEZMOI.md`) ;
    - sinon : chaque fichier remplacé a été copié avant, dans `<GARDIENNE>/sauvegardes/<date-heure>/` (sous-dossier home pour le dossier personnel, racine pour le fichier commun, accueil pour `client/sessions.txt`) ; recopiez-le à sa place. Pendant une régularisation, retirez aussi `~/.claude/rules/anciennes-regles-globales.md` et `<RACINE>/.claude/rules/anciennes-regles-communes.md` après avoir remis les anciens fichiers (sinon ces règles seraient chargées deux fois) ;
    - poste neuf : il n'y a rien à remettre ; supprimer les fichiers de l'étape 2 suffit.
 4. **Autorisations de lecture** : dans `~/.claude/settings.json`, retirez de `permissions.allow` les lignes ajoutées par l'installateur, `"Read(~/.claude/regles-a-la-demande.md)"` et `"Read(<racine>/*/.claude/clearprob-local.md)"` (sous la forme écrite par l'installateur, commençant par ~/ ou //), ainsi que les trois lignes d'`estimer.py` (`Read(...estimer.py)`, `Bash(python "...estimer.py":*)`, `PowerShell(python "...estimer.py":*)`). Si le point de retour a été appliqué, le fichier est déjà revenu à son état d'avant.
-5. **Context7** (si vous l'aviez ajouté par l'installateur et n'en voulez plus) : `claude mcp remove context7 --scope user`.
-6. **Outil `ia`** (si installé) : sa propre procédure, `<ATELIER>/aiguilleur/MODE-EMPLOI.md`, partie 12 « Retirer l'outil ».
-7. **Dossiers** : `~/.la-gardienne/` (configuration de l'accueil), puis, si vous ne gardez rien, les dossiers de la gardienne et de l'atelier. Ne supprimez pas vos autres sections : elles ne dépendent de La gardienne que par les fichiers de l'étape 2.
+5. **Programme d'ajout automatique** (si branché) : retirez la clé `hooks` de `~/.claude/settings.json` (c'est aussi ce qui l'arrête), sauf si le point de retour a déjà remis ce fichier.
+6. **Context7** (si vous l'aviez ajouté par l'installateur et n'en voulez plus) : `claude mcp remove context7 --scope user`.
+7. **Outil `ia`** (si installé) : sa propre procédure, `<ATELIER>/aiguilleur/MODE-EMPLOI.md`, partie 12 « Retirer l'outil ».
+8. **Dossiers** : `~/.la-gardienne/` (configuration de l'accueil), puis, si vous ne gardez rien, les dossiers de la gardienne et de l'atelier. Ne supprimez pas vos autres sections : elles ne dépendent de La gardienne que par les fichiers de l'étape 2.
 
 ## Ajouter une section
 1. Dossier `<RACINE>/<section>/` avec un `CLAUDE.md` (rôle, procédures) et un `CLAUDE.local.md` (titre, règles locales).
@@ -237,6 +253,8 @@ python test_recalcul_k.py
 python test_estimer.py
 python test_mesurer.py
 python test_verifier_mesurer.py
+python test_ajout_contexte.py
+python test_verifier_ajout.py
 python test_restes.py
 python sauvegardes/test_restaurer.py
 python accueil/test_accueil.py

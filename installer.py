@@ -9,10 +9,12 @@ Usage, depuis le dossier du dépôt cloné :
 Options : --racine DIR (dossier des sections)  --gardienne DIR (dossier de la gardienne, dans la racine)
           --atelier DIR (atelier de l'outil ia, facultatif : remplace <ATELIER>)
           --sans ETAPE (répétable : refuse cette action ; ETAPE parmi copie, chemins, regles, ancien, gardienne,
-          lecture, context7, git, taches, mesure, registre, commit ; refus montré aussi en essai)
+          lecture, context7, git, taches, mesure, ajout, registre, commit ; refus montré aussi en essai)
           --seulement taches (ne fait que les tâches planifiées de l'évaluation des règles)
           --seulement mesure (ne fait que la tâche planifiée du contrôle quotidien de l'outil de mesure,
           verifier_mesurer.py --quotidien, chaque jour à 9 h ; recommandée)
+          --seulement ajout (ne fait que l'étape « ajout », facultative : programme d'ajout automatique de règles,
+          branché dans ~/.claude/settings.json, clé hooks, et son contrôle quotidien, verifier_ajout.py --quotidien)
 Lecture (étape « lecture ») : règles à la demande, adaptations de /clearprob, et estimer.py (lecture du script et
 lancement par python "<chemin>" depuis toutes les sections).
           --garder-ancien (environnement déjà utilisé : l'ancien global et l'ancien <racine>/CLAUDE.md restent
@@ -64,7 +66,7 @@ ANCIENS = {("home", ".claude/CLAUDE.md"): ("home", ".claude/rules/anciennes-regl
 ENTETE_ANCIEN = "temporaire, retiré par la gardienne à la fin de la régularisation"
 APPROBATIONS = ".claude.json"  # approbations des imports : fichier de Claude Code, dans le dossier personnel
 ETAPES_SANS = ("copie", "chemins", "regles", "ancien", "gardienne", "lecture", "context7", "git", "taches", "mesure",
-               "registre", "commit")
+               "ajout", "registre", "commit")
 CONFIG_DEFAUT = ".la-gardienne/installation.json"
 
 
@@ -172,6 +174,19 @@ TACHES = [
 # modele/verification-mesurer.md, fenêtre d'alerte (msg.exe) en cas d'échec.
 TACHE_MESURE = ("La gardienne - controle mesurer", "controle-mesurer.cmd", ["verifier_mesurer.py", "--quotidien"],
                 "controle-mesurer.txt", ["/sc", "daily", "/st", "09:00"])
+# Programme d'ajout automatique de règles (étape « ajout », facultative) : ajout_contexte.py, branché par la clé hooks
+# de ~/.claude/settings.json (seul réglage de ce type permis : verifier_ajout.py le contrôle), et son contrôle
+# quotidien, verifier_ajout.py --quotidien (résultat dans modele/verification-ajout.md, fenêtre d'alerte en cas d'échec).
+TACHE_AJOUT = ("La gardienne - controle ajout", "controle-ajout.cmd", ["verifier_ajout.py", "--quotidien"],
+               "controle-ajout.txt", ["/sc", "daily", "/st", "09:00"])
+EXPLICATION_AJOUT = (
+    "programme d'ajout automatique de règles (facultatif) : à chaque message envoyé, Claude Code passe le texte à "
+    "ajout_contexte.py ; s'il contient un mot clé (installation, navigateur…), le programme ajoute au message la "
+    "partie correspondante des règles lues au besoin (~/.claude/regles-a-la-demande.md), pour que Claude l'applique "
+    "sans avoir à la chercher. Ce qu'il ne fait jamais : écrire un fichier, lire un autre fichier que ces règles, "
+    "utiliser le réseau, lancer un programme, recopier le message, bloquer le message. Contrôle : verifier_ajout.py, "
+    "chaque jour à 9 h (tâche planifiée) et à chaque contrôle des sections. Arrêt : retirer la clé \"hooks\" de "
+    "~/.claude/settings.json.")
 # --source winget : évite la source msstore, qui échoue sur une machine neuve (erreur de certificat 0x8a15005e).
 # --accept-*-agreements : winget lancé par ce script n'affiche pas ses questions ; sur une machine neuve, il
 # attendrait sans fin l'acceptation de ses conditions. L'accord de l'utilisateur est demandé juste avant.
@@ -244,6 +259,7 @@ class Installateur:
         self.anciens = []  # (fichier remplacé, fichier des anciennes règles) : anciennes règles gardées actives
         self.taches_ok = False
         self.mesure_ok = False
+        self.ajout_etat = None  # (statut, note) de l'étape « ajout », noté dans la configuration de l'accueil
         self.horodatage = datetime.datetime.now().strftime("%Y%m%d-%H%M%S")
         self.textes = {}  # fichier du dépôt -> texte après remplacement des chemins (sert aux copies)
         self.manuel = []  # étapes laissées à l'utilisateur, rappelées à la fin
@@ -605,6 +621,79 @@ class Installateur:
         self.mesure_ok = bool(self.creer_tache(*TACHE_MESURE, etape="mesure",
                                                refus=f"Lancer chaque jour : python \"{script}\" --quotidien"))
 
+    def commande_ajout(self):
+        """Commande du réglage, exactement celle que verifier_ajout.py attend (python "<modele>/ajout_contexte.py")."""
+        return f'python "{(self.modele / "ajout_contexte.py").as_posix()}"'
+
+    def installer_ajout(self):
+        """Étape « ajout » (facultative) : branche ajout_contexte.py (clé hooks de ~/.claude/settings.json), puis son
+        contrôle quotidien. Rien n'est ajouté si un réglage hooks existe déjà (le contrôle exige ce programme seul)."""
+        if not all((self.depot / f).exists() for f in ("ajout_contexte.py", "verifier_ajout.py")):
+            return
+        self.dire("INFO", EXPLICATION_AJOUT)
+        f = self.home / ".claude" / "settings.json"
+        attendu = {"UserPromptSubmit": [{"hooks": [{"type": "command", "command": self.commande_ajout()}]}]}
+        arret = f"Arrêt : retirer la clé \"hooks\" de {f}."
+        try:
+            reglages = json.loads(f.read_text(encoding="utf-8")) if f.exists() else {}
+            if not isinstance(reglages, dict):
+                raise ValueError("pas un objet JSON")
+        except (OSError, ValueError) as e:
+            self.dire("ÉCART", f"{f} illisible ({e}) : non modifié ; programme d'ajout non branché")
+            self.refuse(f"Programme d'ajout automatique : réparer {f}, puis relancer installer.py --seulement ajout.")
+            self.ajout_etat = ("refuse", "réglages illisibles")
+            return
+        local = f.with_name("settings.local.json")
+        try:
+            hooks_local = local.exists() and "hooks" in json.loads(local.read_text(encoding="utf-8"))
+        except (OSError, ValueError, TypeError):
+            hooks_local = True  # illisible : prudence, comme le contrôle
+        hooks = reglages.get("hooks")
+        if hooks == attendu and not hooks_local:
+            self.dire("OK", f"programme d'ajout automatique déjà branché ({f})")
+        elif hooks is not None or hooks_local:
+            ou = local if hooks_local else f
+            self.dire("INFO", f"programme d'ajout automatique non branché : {ou} a déjà une clé \"hooks\" (autres "
+                              "réglages de ce type, ou ancienne entrée du programme). Rien n'est ajouté : son contrôle "
+                              "exige qu'il soit le seul réglage de ce type, et ces réglages ne sont pas les nôtres.")
+            self.refuse(f"Programme d'ajout automatique (facultatif) : non branché, parce que {ou} a déjà une clé "
+                        "\"hooks\". Pour l'avoir, voir avec la gardienne si ces réglages peuvent partir, puis "
+                        "relancer installer.py --seulement ajout.")
+            self.ajout_etat = ("refuse", "autres réglages hooks déjà présents : rien ajouté")
+            return
+        elif self.accord(f"Ajouter à {f} la clé \"hooks\" qui lance le programme d'ajout automatique "
+                         f"({self.commande_ajout()})", "ajout"):
+            if f.exists():
+                self.dire("SAUVE", f"{f} → {self.sauvegarder(f, 'home', '.claude/settings.json')}")
+            reglages["hooks"] = attendu
+            self.ecrire(f, json.dumps(reglages, ensure_ascii=False, indent=2) + "\n")
+            self.dire("FAIT", f"programme d'ajout automatique branché ; il sert dès la prochaine session (ou après "
+                              f"/clear). {arret}")
+        else:
+            self.refuse(f"Programme d'ajout automatique (facultatif) : non branché. Pour l'avoir : python "
+                        f"\"{self.modele / 'installer.py'}\" --seulement ajout.")
+            if not self.essai:
+                self.ajout_etat = ("refuse", "refusé à l'installation")
+            if not self.essai or "ajout" in self.sans:
+                return  # essai : la tâche quotidienne est montrée aussi
+        # contrôle quotidien (programme branché)
+        script = self.modele / "verifier_ajout.py"
+        refus = f"Lancer chaque jour : python \"{script}\" --quotidien ; en cas d'échec : {arret}"
+        if not self.s.windows():
+            self.dire("INFO", "tâche planifiée : Windows seulement ; ailleurs, lancer chaque jour : "
+                              f"python \"{script}\" --quotidien (cron).")
+            self.refuse(refus)
+            tache = False
+        elif not self.s.trouver("schtasks"):
+            self.dire("INFO", "tâche planifiée : schtasks introuvable.")
+            self.refuse(refus)
+            tache = False
+        else:
+            tache = bool(self.creer_tache(*TACHE_AJOUT, etape="ajout", refus=refus))
+        if not self.essai:
+            self.ajout_etat = ("fait", "programme branché ; contrôle quotidien "
+                                       + ("en place" if tache else "à lancer à la main"))
+
     def creer_tache(self, nom, fichier, args, sortie, planif, etape, refus=None):
         """Crée une tâche planifiée (script .cmd dans <gardienne>/taches/) après accord. → 1 si en place, sinon 0."""
         if self.s.lancer(["schtasks", "/query", "/tn", nom])[0] == 0:
@@ -673,8 +762,8 @@ class Installateur:
         if not self.s.windows():
             self.dire("INFO", "système autre que Windows : non pris en charge ; winget et tâches planifiées ignorés.")
         self.verifier_python()
-        if self.seulement in ("taches", "mesure"):
-            (self.planifier if self.seulement == "taches" else self.planifier_mesure)()
+        if self.seulement in ("taches", "mesure", "ajout"):
+            {"taches": self.planifier, "mesure": self.planifier_mesure, "ajout": self.installer_ajout}[self.seulement]()
             self.noter_config(taches_seules=True)
             print("\nÀ faire à la main :")
             for i, m in enumerate(self.manuel, 1):
@@ -690,6 +779,7 @@ class Installateur:
         self.installer_context7()
         self.planifier()
         self.planifier_mesure()
+        self.installer_ajout()
         self.registre()
         self.committer()
         self.manuel += [
@@ -724,6 +814,8 @@ class Installateur:
             marquer_etape(cfg, "evaluation", note="tâches planifiées en place")
         if self.mesure_ok:
             marquer_etape(cfg, "mesure", note="contrôle quotidien de l'outil de mesure en place")
+        if self.ajout_etat:
+            marquer_etape(cfg, "ajout", *self.ajout_etat)
         ecrire_config(self.config, cfg)
         self.dire("INFO", f"configuration de l'accueil mise à jour : {self.config}")
 
@@ -738,9 +830,10 @@ def main(argv=None, sys_=None):
     p.add_argument("--atelier", help="atelier de l'outil ia (facultatif), directement dans la racine")
     p.add_argument("--oui", action="store_true", help="accepte toutes les actions sans question")
     p.add_argument("--sans", action="append", default=[], choices=ETAPES_SANS, help="refuse cette action")
-    p.add_argument("--seulement", choices=["taches", "mesure"],
+    p.add_argument("--seulement", choices=["taches", "mesure", "ajout"],
                    help="ne fait que les tâches planifiées (taches : évaluation des règles ; mesure : contrôle "
-                        "quotidien de l'outil de mesure)")
+                        "quotidien de l'outil de mesure) ou l'étape ajout (programme d'ajout automatique de règles "
+                        "et son contrôle quotidien)")
     p.add_argument("--garder-ancien", action="store_true",
                    help="anciennes règles gardées actives dans les dossiers de règles (rules)")
     p.add_argument("--home", default=str(Path.home()), help="dossier personnel (tests)")

@@ -305,6 +305,30 @@ def cas_parcours_neuf(T):
             and [c[3] for c in simu_i.commandes if c[:2] == ["schtasks", "/create"]]
             == ["La gardienne - controle mesurer"]
             and cfg_de(home)["etapes"]["mesure"]["statut"] == "fait", out)
+    # programme d'ajout automatique (étape « ajout », facultative) : proposé ensuite, essai, puis branché
+    code, out = lancer(modele, home, Simu(), "etat")
+    verifie("etat : programme d'ajout automatique proposé ensuite (--seulement ajout --essai)",
+            "Prochaine étape : Programme d'ajout automatique" in out and "--seulement ajout --essai" in out, out)
+    for f in ("ajout_contexte.py", "verifier_ajout.py"):
+        if not (modele / f).exists():  # dépôt de test réduit : programme factice
+            (modele / f).write_text("# factice\n", encoding="utf-8")
+    reglages = home / ".claude" / "settings.json"
+    avant = reglages.read_bytes() if reglages.exists() else None
+    code, out, simu_i = installer_lance(modele, home, "--essai", "--seulement", "ajout")
+    verifie("ajout --essai : réglages inchangés, rien créé", code == 0
+            and (reglages.read_bytes() if reglages.exists() else None) == avant
+            and not [c for c in simu_i.commandes if c[:2] == ["schtasks", "/create"]], out)
+    code, out, simu_i = installer_lance(modele, home, "--oui", "--seulement", "ajout")
+    hooks = json.loads(reglages.read_text(encoding="utf-8")).get("hooks")
+    verifie("ajout : réglage exact, tâche quotidienne, étape marquée", code == 0
+            and hooks == {"UserPromptSubmit": [{"hooks": [{"type": "command", "command":
+                          f'python "{(modele / "ajout_contexte.py").as_posix()}"'}]}]}
+            and [c[3] for c in simu_i.commandes if c[:2] == ["schtasks", "/create"]] == ["La gardienne - controle ajout"]
+            and cfg_de(home)["etapes"]["ajout"]["statut"] == "fait", out)
+    acc = accueil.Accueil(home, sys_=Simu(), depot=modele)
+    acc.cfg.get("etapes", {}).pop("ajout", None)
+    verifie("etat : programme branché constaté sans marque (réglage présent)", acc.statut("ajout")[0] == "fait",
+            acc.statut("ajout"))
 
     coffre = Coffre()
     code, out = lancer(modele, home, Simu(coffre=coffre), "comptes")
@@ -377,6 +401,8 @@ def cas_existant(T):
     ancien_c = racine / ".claude" / "rules" / "anciennes-regles-communes.md"
     verifie("point de retour : fichiers des anciennes règles notés (absents), pour être mis de côté au retour",
             str(ancien_g) in liste.read_text(encoding="utf-8") and str(ancien_c) in liste.read_text(encoding="utf-8"))
+    verifie("point de retour : réglages absents notés (écrits ensuite par l'installateur, mis de côté au retour)",
+            str(home / ".claude" / "settings.json") in liste.read_text(encoding="utf-8"))
     code, out, _ = installer_lance(modele, home, "--oui", "--sans", "taches")
     g = (home / ".claude" / "CLAUDE.md").read_text(encoding="utf-8")
     verifie("existant : ancien global gardé actif dans ~/.claude/rules, global identique à sa source", code == 0

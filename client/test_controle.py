@@ -160,20 +160,35 @@ with tempfile.TemporaryDirectory() as d:
     c, out, err = lance("--toutes", "--sessions-dir", T / "vide")
     verifie("sessions sans fiches", "contrôle sans objet" in out and "introuvable" not in out, out + err)
 
-    # programme d'ajout automatique (point 10, facultatif) : contrôleur absent, en échec, bon (contrôleurs fabriqués)
+    # programme d'ajout automatique (point 10, facultatif) : contrôlé seulement si le réglage hooks le cite
     verif = modele / "verifier_ajout.py"
-    c, out, err = lance("--toutes", "--sessions-dir", T / "vide")
-    verifie("ajout : contrôleur absent → information, pas d'écart", "non installé (facultatif)" in out
-            and "contrôleur absent" not in out, out + err)
     verif.write_text("import sys\nprint('ÉCHEC')\nprint('- réglages : hook non permis Stop')\nsys.exit(1)\n",
                      encoding="utf-8")
     c, out, err = lance("--toutes", "--sessions-dir", T / "vide")
-    verifie("ajout : contrôleur en échec → écart avec motif", c == 1 and "contrôle en échec" in out
-            and "hook non permis Stop" in out, out + err)
-    verif.write_text("print('bon')\n", encoding="utf-8")
+    verifie("ajout : non installé (aucun réglage hooks) → information, contrôleur non lancé",
+            "non installé (facultatif" in out and "contrôle en échec" not in out, out + err)
+    sans_hook = reglages.read_text(encoding="utf-8")
+    d = json.loads(sans_hook)
+    d["hooks"] = {"Stop": [{"hooks": [{"type": "command", "command": "python autre.py"}]}]}
+    reglages.write_text(json.dumps(d), encoding="utf-8")
     c, out, err = lance("--toutes", "--sessions-dir", T / "vide")
-    verifie("ajout : contrôleur bon → OK", "programme d'ajout automatique : contrôle bon" in out
-            and "contrôle en échec" not in out, out + err)
+    verifie("ajout : autres réglages de ce type seulement → information, pas d'écart",
+            "non installé (facultatif" in out and "contrôle en échec" not in out, out + err)
+    d["hooks"] = {"UserPromptSubmit": [{"hooks": [{"type": "command",
+                                                   "command": f'python "{(modele / "ajout_contexte.py").as_posix()}"'}]}]}
+    reglages.write_text(json.dumps(d), encoding="utf-8")
+    c, out, err = lance("--toutes", "--sessions-dir", T / "vide")
+    verifie("ajout : installé, contrôleur en échec → écart avec motif", c == 1 and "contrôle en échec" in out
+            and "hook non permis Stop" in out, out + err)
+    verif.write_text("import pathlib, sys\nsys.exit(0 if pathlib.Path.home().resolve() == pathlib.Path("
+                     + repr(str(home.resolve())) + ") else 1)\n", encoding="utf-8")
+    c, out, err = lance("--toutes", "--sessions-dir", T / "vide")
+    verifie("ajout : installé, contrôleur bon (lancé avec le dossier personnel du contrôle) → OK",
+            "programme d'ajout automatique : contrôle bon" in out and "contrôle en échec" not in out, out + err)
+    verif.unlink()
+    c, out, err = lance("--toutes", "--sessions-dir", T / "vide")
+    verifie("ajout : installé, contrôleur absent → écart", c == 1 and "contrôleur absent" in out, out + err)
+    reglages.write_text(sans_hook, encoding="utf-8")
     lance_s1 = lance(s1)
     verifie("ajout : non lancé sans --toutes", "Programme d'ajout automatique" not in lance_s1[1], lance_s1[1])
 

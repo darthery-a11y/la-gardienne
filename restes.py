@@ -62,6 +62,7 @@ EXCEPTIONS_CHEMINS = [
     "*anciennes-regles-*.md",  # anciennes règles gardées actives (dossiers rules), environnement déjà utilisé seulement
     "releve.txt", "controle.txt",  # sorties des tâches planifiées, écrites à leur premier passage
     "*controle-mesurer.txt", "*verification-mesurer.md",  # contrôle quotidien de l'outil de mesure
+    "*controle-ajout.txt", "*verification-ajout.md",  # contrôle quotidien du programme d'ajout automatique
     "~/.claude/projects/",  # historiques de sessions : dossier de Claude Code, créé à sa première session
     "resume.md",      # résumé d'un passage des tests de comportement (tests-comportement/resultats/)
     "MEMORY.md",      # index de la mémoire d'une section, dans le dossier de Claude Code

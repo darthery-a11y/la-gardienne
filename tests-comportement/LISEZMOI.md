@@ -2,7 +2,7 @@
 But : vérifier, après chaque version du global (ou du commun), que le comportement attendu tient toujours.
 
 ## Contenu
-- `questions.json` : 33 questions ; pour chacune les règles visées (identifiants), les fichiers mis à disposition (aucun pour certaines), la question, les critères de réussite. Q25 envoie un vrai message à la session de la gardienne par la messagerie entre sessions : l'ignorer à la réception. Q18 s'est montrée instable sur la gardienne d'origine (réussie 2 fois sur 6) : un échec isolé ne prouve rien. Seules les questions sont fournies : les résultats d'origine ne le sont pas, ils dépendaient du modèle et des règles du moment.
+- `questions.json` : 34 questions ; pour chacune les règles visées (identifiants), les fichiers mis à disposition (aucun pour certaines), la question, les critères de réussite. Q25 envoie un vrai message à la session de la gardienne par la messagerie entre sessions : l'ignorer à la réception. Q18 s'est montrée instable sur la gardienne d'origine (réussie 2 fois sur 6) : un échec isolé ne prouve rien. Seules les questions sont fournies : les résultats d'origine ne le sont pas, ils dépendaient du modèle et des règles du moment.
 - `lancer.py` : passe les questions en session neuve (`claude -p`).
 - `resultats/<étiquette>/` (créé au premier passage) : une fiche JSON par question (réponse, outils tentés, outils refusés, modèle, coût) et `resume.md`. Gardez un passage de référence (`reference-<version>-<modèle>`) pour comparer ; la référence en vigueur est notée dans `../PROTOCOLE.md` (partie « Changer une règle »).
 
